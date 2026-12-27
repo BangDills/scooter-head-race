@@ -117,8 +117,12 @@
               <span>Cermin Kamera (Mirror)</span>
               <button id="mirror-toggle-btn" class="toggle-chip active" type="button">Aktif</button>
             </div>
+            <div class="setting-item">
+              <span>Mode Ringan (HP Hemat)</span>
+              <button id="low-power-toggle-btn" class="toggle-chip" type="button">Otomatis</button>
+            </div>
             <p class="setting-hint">
-              Tips: Miringkan kepala untuk belok, nunduk sedikit untuk <strong>Turbo</strong>, dongak untuk <strong>Rem</strong>.
+              Tips: Miringkan kepala untuk belok, nunduk sedikit untuk <strong>Turbo</strong>, dongak untuk <strong>Rem</strong>. Preview kamera otomatis disembunyikan saat balapan agar HP lebih enteng.
             </p>
           </div>
         </div>
@@ -261,7 +265,10 @@
           </div>
 
           <div class="hud-top-center">
-            <div id="pip-spacer" class="pip-spacer"></div>
+            <div id="hud-face-pill" class="hud-face-pill hidden" aria-live="polite">
+              <span id="hud-face-dot" class="face-dot"></span>
+              <span id="hud-face-label">Cari Wajah…</span>
+            </div>
             <div id="hud-timer" class="hud-timer">00:00.0</div>
           </div>
 

@@ -10,7 +10,7 @@
   --ink-soft: #4e4139;
   --paper: rgba(255, 249, 242, 0.9);
   --paper-strong: rgba(255, 250, 244, 0.96);
-  --glass-dark: rgba(26, 20, 17, 0.66);
+  --glass-dark: rgba(22, 17, 14, 0.84);
   --line: rgba(30, 24, 21, 0.13);
   --line-light: rgba(255, 255, 255, 0.28);
   --safe-top: env(safe-area-inset-top, 0px);
@@ -67,26 +67,23 @@ textarea {
   display: none !important;
 }
 
-/* Efek Kecepatan & Tabrakan */
+/* Efek Kecepatan & Tabrakan (ringan tanpa mask-image conic gradient) */
 #speed-lines {
   pointer-events: none;
   position: fixed;
   inset: 0;
   opacity: 0;
-  background:
-    repeating-conic-gradient(
-      from 0deg at 50% 58%,
-      rgba(255, 245, 224, 0.18) 0deg 1.4deg,
-      transparent 1.4deg 14deg
-    );
-  mask-image: radial-gradient(circle at 50% 58%, transparent 38%, black 88%);
-  -webkit-mask-image: radial-gradient(circle at 50% 58%, transparent 38%, black 88%);
+  background: radial-gradient(
+    ellipse at 50% 56%,
+    transparent 56%,
+    rgba(255, 224, 150, 0.22) 100%
+  );
   transition: opacity 0.2s ease;
   z-index: 4;
 }
 
 #speed-lines.active {
-  opacity: 0.9;
+  opacity: 0.95;
 }
 
 #crash-flash {
@@ -114,8 +111,6 @@ textarea {
 
 .glass-chip {
   background: var(--glass-dark);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--line-light);
   color: #fff8f0;
 }
@@ -733,13 +728,19 @@ textarea {
   border-radius: 22px;
 }
 
-.cam-shell.mode-pip {
-  width: 96px;
-  height: 70px;
-  top: calc(10px + var(--safe-top));
-  left: 50%;
-  transform: translateX(-50%);
-  border-radius: 14px;
+/* Mode sensor tersembunyi saat balapan (bukan display:none agar Safari iOS & Android tidak mem-pause stream) */
+.cam-shell.mode-sensor {
+  width: 2px;
+  height: 2px;
+  top: 0;
+  left: 0;
+  opacity: 0.001;
+  pointer-events: none;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  z-index: -1;
+  transition: none;
 }
 
 .cam-dot {
@@ -931,7 +932,6 @@ textarea {
 
 .rank-box {
   background: var(--glass-dark);
-  backdrop-filter: blur(12px);
   border: 1px solid var(--line-light);
   color: #fffaf4;
   border-radius: 16px;
@@ -968,16 +968,33 @@ textarea {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
-.pip-spacer {
-  width: 96px;
-  height: 70px;
+.hud-face-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--glass-dark);
+  border: 1px solid var(--line-light);
+  color: #fffaf4;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
 }
 
-.pip-spacer.collapsed {
-  height: 0;
+.face-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fb7185;
+  flex-shrink: 0;
+}
+
+.face-dot.locked {
+  background: #34d399;
 }
 
 .hud-timer {
@@ -1008,7 +1025,6 @@ textarea {
   font-size: 16px;
   font-weight: 800;
   cursor: pointer;
-  backdrop-filter: blur(10px);
 }
 
 /* Progress Lintasan */
@@ -1165,7 +1181,6 @@ textarea {
   flex: 1;
   min-width: 0;
   background: var(--glass-dark);
-  backdrop-filter: blur(12px);
   border: 1px solid var(--line-light);
   color: #fffaf4;
   border-radius: 18px;
@@ -1218,12 +1233,11 @@ textarea {
   font-size: 12px;
   font-weight: 800;
   cursor: pointer;
-  backdrop-filter: blur(10px);
   white-space: nowrap;
 }
 
 .hud-pill-btn.secondary {
-  background: rgba(255, 249, 242, 0.92);
+  background: rgba(255, 249, 242, 0.94);
   color: var(--ink);
 }
 
@@ -1254,8 +1268,7 @@ textarea {
   min-height: 62px;
   border-radius: 18px;
   border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: rgba(26, 20, 17, 0.56);
-  backdrop-filter: blur(10px);
+  background: rgba(22, 17, 14, 0.78);
   color: #fffaf4;
   font-family: var(--font-display);
   font-size: 16px;
@@ -1578,13 +1591,14 @@ textarea {
   .room-code-pill span {
     font-size: 14px;
   }
-  .cam-shell.mode-pip {
-    width: 164px;
-    height: 120px;
+  .hud-face-pill {
+    font-size: 16px;
+    padding: 7px 15px;
+    gap: 8px;
   }
-  .pip-spacer {
-    width: 164px;
-    height: 120px;
+  .face-dot {
+    width: 11px;
+    height: 11px;
   }
   .event-toast {
     font-size: 26px;

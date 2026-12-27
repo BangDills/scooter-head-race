@@ -11,6 +11,7 @@ import { MultiplayerManager } from './net/MultiplayerManager.js';
 
 const NAME_STORAGE_KEY = 'skuter_dipo_name';
 const PALETTE_STORAGE_KEY = 'skuter_dipo_palette';
+const LOW_POWER_STORAGE_KEY = 'skuter_dipo_low_power';
 
 class SkuterDipoApp {
   constructor() {
@@ -23,6 +24,12 @@ class SkuterDipoApp {
     this.wakeLock = null;
     this.manualSteerSmooth = 0;
     this.lastFrameMs = performance.now();
+
+    // Watchdog FPS otomatis untuk HP menengah/bawah
+    this.lowPowerMode = this._loadLowPower();
+    this.autoLowPowerTriggered = false;
+    this._avgFrameMs = 16.6;
+    this._slowFrameSec = 0;
 
     // Profil pemain tersimpan di localStorage
     this.playerName = this._loadStoredName();
@@ -44,6 +51,11 @@ class SkuterDipoApp {
     this.particles = new ParticleSystem(this.sceneMgr.scene);
     this.audio = new AudioEngine();
     this.tracker = new HeadTracker();
+
+    if (this.lowPowerMode) {
+      this.sceneMgr.setLowPower(true);
+      this.tracker.setLowPower(true);
+    }
 
     // Manager multiplayer WebRTC P2P
     this.mp = new MultiplayerManager({
@@ -117,12 +129,14 @@ class SkuterDipoApp {
       onFinishReturnLobby: () => {
         if (this.mp.isHost) this.mp.hostReturnToLobby();
       },
-      onReturnMenu: () => this.returnToMenu()
+      onReturnMenu: () => this.returnToMenu(),
+      onLowPowerToggle: () => this.toggleLowPower()
     });
 
     this.hud.setPlayerNameValue(this.playerName);
     this.hud.setSelectedPalette(this.playerPalette.id);
     this.hud.setMirrorUI(this.tracker.mirror);
+    this.hud.setLowPowerUI(this.lowPowerMode);
     this.hud.showScreen('menu', this.controlMode);
 
     this._resetSoloWorld();
@@ -147,6 +161,30 @@ class SkuterDipoApp {
     });
 
     requestAnimationFrame((now) => this.loop(now));
+  }
+
+  _loadLowPower() {
+    try {
+      return localStorage.getItem(LOW_POWER_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  _saveLowPower(enabled) {
+    try {
+      localStorage.setItem(LOW_POWER_STORAGE_KEY, enabled ? '1' : '0');
+    } catch {}
+  }
+
+  toggleLowPower() {
+    this.lowPowerMode = !this.lowPowerMode;
+    this._saveLowPower(this.lowPowerMode);
+    this.autoLowPowerTriggered = this.lowPowerMode;
+    this._slowFrameSec = 0;
+    this.sceneMgr.setLowPower(this.lowPowerMode);
+    this.tracker.setLowPower(this.lowPowerMode);
+    this.hud.setLowPowerUI(this.lowPowerMode);
   }
 
   _loadStoredName() {
@@ -655,13 +693,43 @@ class SkuterDipoApp {
 
   loop(nowMs) {
     requestAnimationFrame((t) => this.loop(t));
-    const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+    const rawDtMs = nowMs - this.lastFrameMs;
+    const dt = Math.min(0.05, Math.max(0.001, rawDtMs / 1000));
     this.lastFrameMs = nowMs;
     const timeSec = nowMs / 1000;
 
-    if (this.controlMode === 'camera' && this.tracker.cameraReady && this.state !== 'menu') {
+    // Watchdog FPS otomatis saat balapan (abaikan 1.5 detik pertama)
+    if (
+      this.state === 'racing' &&
+      !this.lowPowerMode &&
+      !this.autoLowPowerTriggered &&
+      this.raceTimeSec > 1.5
+    ) {
+      const clampedMs = Math.min(100, Math.max(4, rawDtMs));
+      this._avgFrameMs = this._avgFrameMs * 0.92 + clampedMs * 0.08;
+      if (this._avgFrameMs > 30) {
+        this._slowFrameSec += dt;
+        if (this._slowFrameSec >= 2.5) {
+          this.autoLowPowerTriggered = true;
+          this.sceneMgr.setLowPower(true);
+          this.tracker.setLowPower(true);
+          this.hud.showToast('MODE RINGAN AKTIF (OPTIMASI FPS)', 1800);
+        }
+      } else {
+        this._slowFrameSec = Math.max(0, this._slowFrameSec - dt * 0.5);
+      }
+    }
+
+    // Sensor kamera hanya diproses saat dibutuhkan; gambar overlay 2D hanya saat kalibrasi
+    const needsTracking =
+      this.controlMode === 'camera' &&
+      this.tracker.cameraReady &&
+      (this.state === 'calibrating' || this.state === 'countdown' || this.state === 'racing');
+    if (needsTracking) {
       this.tracker.update(nowMs);
-      this.tracker.drawOverlay(this.hud.el.camOverlay);
+      if (this.state === 'calibrating') {
+        this.tracker.drawOverlay(this.hud.el.camOverlay);
+      }
     }
 
     if (

@@ -7,13 +7,16 @@ import * as THREE from 'three';
 export class SceneManager {
   constructor(canvas) {
     this.canvas = canvas;
+    const isMobile =
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || window.innerWidth <= 900;
+    this.qualityTier = 'high';
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: !isMobile,
       powerPreference: 'high-performance',
       alpha: false
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -180,6 +183,14 @@ export class SceneManager {
     this.baseFov = aspect < 0.8 ? 68 : 60;
     this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
+  }
+
+  setLowPower(enabled) {
+    this.qualityTier = enabled ? 'low' : 'high';
+    const dpr = window.devicePixelRatio || 1;
+    this.renderer.setPixelRatio(Math.min(dpr, enabled ? 0.85 : 1.35));
+    this.camera.far = enabled ? 280 : 420;
+    this.resize();
   }
 
   addShake(amount) {

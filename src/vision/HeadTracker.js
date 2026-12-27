@@ -57,6 +57,12 @@ export class HeadTracker {
     this.steerMaxRange = 22.0;
     this.tuckThresholdDeg = 5.5;
     this.brakeThresholdDeg = -6.0;
+
+    // Adaptive throttling agar deteksi wajah ringan di HP menengah/bawah
+    this.lastDetectMs = 0;
+    this.detectIntervalMs = 60; // ~16.6 FPS saat balapan
+    this.lowPowerMode = false;
+    this.avgInferMs = 0;
   }
 
   async initModel() {
@@ -118,9 +124,9 @@ export class HeadTracker {
       stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: { ideal: 'user' },
-          width: { ideal: 320, max: 480 },
-          height: { ideal: 240, max: 360 },
-          frameRate: { ideal: 30, max: 30 }
+          width: { ideal: 240, max: 320 },
+          height: { ideal: 180, max: 240 },
+          frameRate: { ideal: 20, max: 24 }
         },
         audio: false
       });
@@ -225,9 +231,13 @@ export class HeadTracker {
     this.mirror = Boolean(mirror);
   }
 
+  setLowPower(enabled) {
+    this.lowPowerMode = Boolean(enabled);
+  }
+
   /**
-   * Dipanggil setiap frame render; deteksi MediaPipe hanya dijalankan ketika
-   * ada frame video baru agar render 3D tetap mulus 60 FPS di HP.
+   * Dipanggil setiap frame render; deteksi MediaPipe dibatasi adaptif (~11-17 FPS saat balapan)
+   * supaya tidak berebut GPU/CPU dengan render Three.js di HP.
    */
   update(nowMs) {
     if (!this.modelReady || !this.cameraReady || !this.videoEl || !this.faceLandmarker) {
@@ -236,16 +246,32 @@ export class HeadTracker {
     }
 
     const video = this.videoEl;
-    if (video.readyState >= 2 && video.currentTime !== this.lastVideoTime) {
+    const minInterval = this.calibrating ? 45 : this.lowPowerMode ? 85 : this.detectIntervalMs;
+    if (
+      video.readyState >= 2 &&
+      video.currentTime !== this.lastVideoTime &&
+      nowMs - this.lastDetectMs >= minInterval
+    ) {
       this.lastVideoTime = video.currentTime;
+      this.lastDetectMs = nowMs;
       try {
+        const t0 = performance.now();
         const result = this.faceLandmarker.detectForVideo(video, nowMs);
+        const inferMs = performance.now() - t0;
+        this.avgInferMs = this.avgInferMs === 0 ? inferMs : this.avgInferMs * 0.8 + inferMs * 0.2;
+
+        if (this.avgInferMs > 28) {
+          this.detectIntervalMs = Math.min(95, this.detectIntervalMs + 6);
+        } else if (this.avgInferMs < 18 && this.detectIntervalMs > 58) {
+          this.detectIntervalMs = Math.max(58, this.detectIntervalMs - 2);
+        }
+
         if (result && result.faceLandmarks && result.faceLandmarks.length > 0) {
           const lm = result.faceLandmarks[0];
           this.lastLandmarks = lm;
           this.faceDetected = true;
           this.lastFaceSeenMs = nowMs;
-          this._extractPose(lm, video.videoWidth || 320, video.videoHeight || 240);
+          this._extractPose(lm, video.videoWidth || 240, video.videoHeight || 180);
 
           if (this.calibrating) {
             this.calibSamples.push({
@@ -262,8 +288,8 @@ export class HeadTracker {
       }
     }
 
-    // Pengaman: wajah hilang dari frame kamera > 450ms
-    if (nowMs - this.lastFaceSeenMs > 450) {
+    // Pengaman: wajah hilang dari frame kamera > 650ms (toleransi throttling 12-16 FPS)
+    if (nowMs - this.lastFaceSeenMs > 650) {
       this.faceDetected = false;
       this.lastLandmarks = null;
       this._decayOutput();

@@ -44,6 +44,7 @@ export class HudController {
       sensitivityRange: document.getElementById('sensitivity-range'),
       sensitivityValue: document.getElementById('sensitivity-value'),
       mirrorToggleBtn: document.getElementById('mirror-toggle-btn'),
+      lowPowerToggleBtn: document.getElementById('low-power-toggle-btn'),
 
       mpJoinScreen: document.getElementById('mp-join-screen'),
       mpNameInput: document.getElementById('mp-name-input'),
@@ -80,7 +81,9 @@ export class HudController {
       hudScreen: document.getElementById('hud-screen'),
       hudRank: document.getElementById('hud-rank'),
       hudTotalRacers: document.getElementById('hud-total-racers'),
-      pipSpacer: document.getElementById('pip-spacer'),
+      hudFacePill: document.getElementById('hud-face-pill'),
+      hudFaceDot: document.getElementById('hud-face-dot'),
+      hudFaceLabel: document.getElementById('hud-face-label'),
       hudTimer: document.getElementById('hud-timer'),
       muteBtn: document.getElementById('mute-btn'),
       pauseBtn: document.getElementById('pause-btn'),
@@ -137,6 +140,7 @@ export class HudController {
     this._lastCoinsText = '';
     this._lastTimerText = '';
     this._lastDistText = '';
+    this._lastFaceDetected = null;
     this._rivalDotEls = [];
     this._rivalDotIds = '';
     this._activePaletteId = SCOOTER_PALETTES[0].id;
@@ -350,6 +354,9 @@ export class HudController {
       this.el.mirrorToggleBtn.textContent = active ? 'Aktif' : 'Mati';
       this.cb.onMirrorChange?.(active);
     });
+    this.el.lowPowerToggleBtn.addEventListener('click', () => {
+      this.cb.onLowPowerToggle?.();
+    });
 
     // MP Entry
     this.el.createRoomBtn.addEventListener('click', () => this.cb.onCreateRoom?.());
@@ -509,7 +516,12 @@ export class HudController {
     this.el.touchControls.classList.toggle('hidden', isCam);
     this.el.recenterBtn.classList.toggle('hidden', !isCam);
     this.el.switchModeBtn.textContent = isCam ? 'Sentuh' : 'Kamera';
-    this.el.pipSpacer.classList.toggle('collapsed', !isCam);
+    this.el.hudFacePill.classList.toggle('hidden', !isCam);
+  }
+
+  setLowPowerUI(enabled) {
+    this.el.lowPowerToggleBtn.classList.toggle('active', Boolean(enabled));
+    this.el.lowPowerToggleBtn.textContent = enabled ? 'Aktif' : 'Otomatis';
   }
 
   setMirrorUI(mirror) {
@@ -568,12 +580,14 @@ export class HudController {
 
     const isCam = controlMode === 'camera';
     if (state === 'calibrating' && isCam) {
-      this.el.camShell.classList.remove('hidden', 'mode-pip');
+      this.el.camShell.classList.remove('hidden', 'mode-sensor');
       this.el.camShell.classList.add('mode-calibrate');
     } else if ((state === 'countdown' || state === 'racing' || state === 'paused') && isCam) {
+      // Sensor tetap hidup tanpa menampilkan video preview di atas WebGL saat balapan
       this.el.camShell.classList.remove('hidden', 'mode-calibrate');
-      this.el.camShell.classList.add('mode-pip');
+      this.el.camShell.classList.add('mode-sensor');
     } else {
+      this.el.camShell.classList.remove('mode-calibrate', 'mode-sensor');
       this.el.camShell.classList.add('hidden');
     }
 
@@ -680,8 +694,14 @@ export class HudController {
     if (isCameraMode) {
       this.el.camDot.classList.toggle('locked', faceDetected);
       this.el.faceLostBanner.classList.toggle('hidden', faceDetected);
+      if (faceDetected !== this._lastFaceDetected) {
+        this._lastFaceDetected = faceDetected;
+        this.el.hudFaceDot.classList.toggle('locked', faceDetected);
+        this.el.hudFaceLabel.textContent = faceDetected ? 'Wajah Terkunci' : 'Cari Wajah…';
+      }
     } else {
       this.el.faceLostBanner.classList.add('hidden');
+      this._lastFaceDetected = null;
     }
   }
 
