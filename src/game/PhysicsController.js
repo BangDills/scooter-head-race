@@ -109,10 +109,10 @@ export class PhysicsController {
     const curvePush = -pt.curvature * this.speed * this.speed * 0.42;
     const clampedPush = Math.max(-4.2, Math.min(4.2, curvePush));
 
-    // Kecepatan lateral setir (menghadap +Z: +X = kiri layar, -X = kanan layar)
+    // Kecepatan lateral setir (koordinat 2D natural: -X = kiri layar, +X = kanan layar)
     const steerStrength = this.braking ? 9.5 : 13.8;
     const speedFactor = 0.45 + 0.55 * Math.min(1, this.speed / 28);
-    this.laneX += (-this.steerInput * steerStrength * speedFactor + clampedPush) * dt;
+    this.laneX += (this.steerInput * steerStrength * speedFactor + clampedPush) * dt;
 
     // Pantulan lembut dari pagar pembatas kiri/kanan
     if (this.laneX < -MAX_LATERAL) {

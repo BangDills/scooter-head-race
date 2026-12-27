@@ -1,9 +1,8 @@
-import { SceneManager } from './game/SceneManager.js';
-import { SCOOTER_PALETTES, createScooterRig, getPaletteById } from './game/ScooterMesh.js';
+import { Pseudo3DRenderer } from './game/Pseudo3DRenderer.js';
+import { SCOOTER_PALETTES, getPaletteById } from './game/ScooterMesh.js';
 import { TrackBuilder, LANE_POSITIONS } from './game/TrackBuilder.js';
 import { RacerAI } from './game/RacerAI.js';
 import { PhysicsController } from './game/PhysicsController.js';
-import { ParticleSystem } from './game/ParticleSystem.js';
 import { AudioEngine } from './game/AudioEngine.js';
 import { HeadTracker } from './vision/HeadTracker.js';
 import { HudController } from './ui/HudController.js';
@@ -25,7 +24,7 @@ class SkuterDipoApp {
     this.manualSteerSmooth = 0;
     this.lastFrameMs = performance.now();
 
-    // Watchdog FPS otomatis untuk HP menengah/bawah
+    // Watchdog FPS otomatis untuk HP kelas bawah
     this.lowPowerMode = this._loadLowPower();
     this.autoLowPowerTriggered = false;
     this._avgFrameMs = 16.6;
@@ -35,25 +34,17 @@ class SkuterDipoApp {
     this.playerName = this._loadStoredName();
     this.playerPalette = getPaletteById(this._loadStoredPaletteId());
 
-    // Subsistem inti
+    // Subsistem inti (Canvas 2D Pseudo-3D — nol WebGL / Three.js)
     const canvas = document.getElementById('game-canvas');
-    this.sceneMgr = new SceneManager(canvas);
-    this.track = new TrackBuilder(this.sceneMgr.scene);
-    this.playerRig = createScooterRig(
-      this.playerPalette.body,
-      this.playerPalette.accent,
-      this.playerPalette.helmet
-    );
-    this.sceneMgr.scene.add(this.playerRig.group);
-
-    this.racerAI = new RacerAI(this.sceneMgr.scene);
+    this.renderer = new Pseudo3DRenderer(canvas);
+    this.track = new TrackBuilder();
+    this.racerAI = new RacerAI();
     this.physics = new PhysicsController();
-    this.particles = new ParticleSystem(this.sceneMgr.scene);
     this.audio = new AudioEngine();
     this.tracker = new HeadTracker();
 
     if (this.lowPowerMode) {
-      this.sceneMgr.setLowPower(true);
+      this.renderer.setLowPower(true);
       this.tracker.setLowPower(true);
     }
 
@@ -88,7 +79,6 @@ class SkuterDipoApp {
       onSelectPalette: (palette) => {
         this.playerPalette = palette;
         this._savePaletteId(palette.id);
-        this.playerRig.setColor(palette.body, palette.accent, palette.helmet);
       },
       onSelectControlMode: (mode) => this.selectControlMode(mode),
       onHeadModeChange: (headMode) => this.tracker.setMode(headMode),
@@ -153,7 +143,7 @@ class SkuterDipoApp {
       }
     }
 
-    window.addEventListener('resize', () => this.sceneMgr.resize());
+    window.addEventListener('resize', () => this.renderer.resize());
     window.addEventListener('beforeunload', () => {
       this.releaseWakeLock();
       this.tracker.stop();
@@ -182,7 +172,7 @@ class SkuterDipoApp {
     this._saveLowPower(this.lowPowerMode);
     this.autoLowPowerTriggered = this.lowPowerMode;
     this._slowFrameSec = 0;
-    this.sceneMgr.setLowPower(this.lowPowerMode);
+    this.renderer.setLowPower(this.lowPowerMode);
     this.tracker.setLowPower(this.lowPowerMode);
     this.hud.setLowPowerUI(this.lowPowerMode);
   }
@@ -235,11 +225,6 @@ class SkuterDipoApp {
       mode: 'solo',
       isHostAuthority: true
     });
-    this.playerRig.group.visible = true;
-    this.playerRig.setLabel('', this.playerPalette.body);
-    this.playerRig.group.position.set(0, 0, this.physics.z);
-    this.playerRig.group.rotation.set(0, 0, 0);
-    this.track.update(this.physics.z, 0);
   }
 
   _resetMultiplayerWorld(seed, roomState) {
@@ -251,8 +236,6 @@ class SkuterDipoApp {
     const myLane = LANE_POSITIONS[mySlot] ?? 0;
     const myPal = getPaletteById(me?.paletteId || this.playerPalette.id);
     this.playerPalette = myPal;
-    this.playerRig.setColor(myPal.body, myPal.accent, myPal.helmet);
-    this.playerRig.setLabel('', myPal.body);
 
     const usedSlots = new Set(roomState.players.map((p) => p.slot));
     const aiSlots = [];
@@ -273,11 +256,6 @@ class SkuterDipoApp {
       isHostAuthority: this.mp.isHost
     });
     this.racerAI.syncRemotePlayers(roomState.players, this.mp.localId, true);
-
-    this.playerRig.group.visible = true;
-    this.playerRig.group.position.set(this.physics.worldPos.x, this.physics.worldPos.y, this.physics.z);
-    this.playerRig.group.rotation.set(0, 0, 0);
-    this.track.update(this.physics.z, 0);
   }
 
   selectControlMode(mode) {
@@ -369,7 +347,6 @@ class SkuterDipoApp {
     if (me) {
       const pal = getPaletteById(me.paletteId);
       this.playerPalette = pal;
-      this.playerRig.setColor(pal.body, pal.accent, pal.helmet);
       this.hud.setSelectedPalette(pal.id);
     }
 
@@ -377,14 +354,7 @@ class SkuterDipoApp {
       const myLane = LANE_POSITIONS[me?.slot ?? 0] ?? 0;
       this.physics.z = 6.0;
       this.physics.laneX = myLane;
-      this.physics.worldPos.x = myLane;
-      this.physics.worldPos.y = 0;
-      this.physics.worldPos.z = 6.0;
-      this.playerRig.setLabel(this._effectivePlayerName(), this.playerPalette.body);
-      for (const r of this.racerAI.rivals) {
-        r.active = false;
-        r.rig.group.visible = false;
-      }
+      for (const r of this.racerAI.rivals) r.active = false;
       this.racerAI.syncRemotePlayers(roomState.players, this.mp.localId, true);
       this.hud.renderLobby(roomState, this.mp.localId, this.controlMode);
     } else if (this.state === 'racing' || this.state === 'countdown') {
@@ -432,7 +402,7 @@ class SkuterDipoApp {
       this.tracker.startCalibration(1800, () => {
         if (this.state === 'calibrating') this.finishCalibration();
       });
-    } catch (err) {
+    } catch {
       this.hud.showToast('KAMERA TIDAK TERSEDIA', 1600);
       this.controlMode = 'touch';
       this.hud.renderLobby(this.mp.roomState, this.mp.localId, this.controlMode);
@@ -617,17 +587,18 @@ class SkuterDipoApp {
   }
 
   _buildLeaderboard() {
-    const items = [];
-    items.push({
-      id: this.mp.localId || 'me',
-      name: this._effectivePlayerName(),
-      paletteId: this.playerPalette.id,
-      color: this.playerPalette.body,
-      z: this.physics.z,
-      finished: this.physics.finished,
-      finishTime: this.physics.finishTime,
-      isMe: true
-    });
+    const items = [
+      {
+        id: this.mp.localId || 'me',
+        name: this._effectivePlayerName(),
+        paletteId: this.playerPalette.id,
+        color: this.playerPalette.body,
+        z: this.physics.z,
+        finished: this.physics.finished,
+        finishTime: this.physics.finishTime,
+        isMe: true
+      }
+    ];
 
     for (const c of this.racerAI.getActiveCompetitors()) {
       const standing = this.mp.standings.find((s) => s.id === c.id);
@@ -691,6 +662,19 @@ class SkuterDipoApp {
     };
   }
 
+  _renderFrame(dt, timeSec) {
+    this.renderer.render({
+      state: this.state,
+      dt,
+      timeSec,
+      physics: this.physics,
+      playerPalette: this.playerPalette,
+      playerName: this._effectivePlayerName(),
+      track: this.track,
+      racerAI: this.racerAI
+    });
+  }
+
   loop(nowMs) {
     requestAnimationFrame((t) => this.loop(t));
     const rawDtMs = nowMs - this.lastFrameMs;
@@ -698,7 +682,7 @@ class SkuterDipoApp {
     this.lastFrameMs = nowMs;
     const timeSec = nowMs / 1000;
 
-    // Watchdog FPS otomatis saat balapan (abaikan 1.5 detik pertama)
+    // Watchdog FPS otomatis saat balapan
     if (
       this.state === 'racing' &&
       !this.lowPowerMode &&
@@ -711,7 +695,7 @@ class SkuterDipoApp {
         this._slowFrameSec += dt;
         if (this._slowFrameSec >= 2.5) {
           this.autoLowPowerTriggered = true;
-          this.sceneMgr.setLowPower(true);
+          this.renderer.setLowPower(true);
           this.tracker.setLowPower(true);
           this.hud.showToast('MODE RINGAN AKTIF (OPTIMASI FPS)', 1800);
         }
@@ -720,7 +704,7 @@ class SkuterDipoApp {
       }
     }
 
-    // Sensor kamera hanya diproses saat dibutuhkan; gambar overlay 2D hanya saat kalibrasi
+    // Sensor kamera hanya diproses saat dibutuhkan; overlay 2D hanya saat kalibrasi
     const needsTracking =
       this.controlMode === 'camera' &&
       this.tracker.cameraReady &&
@@ -738,28 +722,6 @@ class SkuterDipoApp {
       this.state === 'lobby' ||
       this.state === 'calibrating'
     ) {
-      const px = this.state === 'lobby' ? this.physics.laneX : 0;
-      const pz = this.state === 'lobby' ? 6.0 : this.physics.z;
-      this.physics.worldPos.x = px;
-      this.physics.worldPos.y = 0;
-      this.physics.worldPos.z = pz;
-      this.playerRig.group.position.set(px, 0, pz);
-      this.playerRig.group.rotation.set(0, 0, 0);
-      this.playerRig.updateVisuals({
-        speed: 0,
-        steer: this.state === 'calibrating' ? this.tracker.steer : Math.sin(timeSec * 0.9) * 0.14,
-        lean: this.state === 'calibrating' ? this.tracker.steer * 0.25 : 0,
-        tuck: false,
-        braking: false,
-        nitroActive: false,
-        dt
-      });
-      this.racerAI.updateIdle();
-      this.sceneMgr.updateMenuCamera(
-        { x: this.state === 'lobby' ? 0 : px, y: 0, z: pz },
-        dt
-      );
-
       if (this.state === 'calibrating') {
         this.hud.updateCalibrationUI({
           faceDetected: this.tracker.faceDetected,
@@ -767,8 +729,7 @@ class SkuterDipoApp {
           steer: this.tracker.steer
         });
       }
-
-      this.sceneMgr.render();
+      this._renderFrame(dt, timeSec);
       return;
     }
 
@@ -786,23 +747,8 @@ class SkuterDipoApp {
       }
 
       const input = this._readInputs(dt);
-      this.playerRig.updateVisuals({
-        speed: 0,
-        steer: input.steer,
-        lean: input.steer * 0.18,
-        tuck: input.tuck,
-        braking: input.brake,
-        nitroActive: false,
-        dt
-      });
+      this.physics.lean = input.steer * 0.25;
       this.racerAI.update(dt, this.physics.z, 0, false);
-      this.sceneMgr.updateChaseCamera({
-        playerWorldPos: this.physics.worldPos,
-        playerSteer: 0,
-        speedRatio: 0,
-        nitroActive: false,
-        dt
-      });
       this.hud.updateHud({
         physics: this.physics,
         rank: this.racerAI.getRank(this.physics.z, false, 0),
@@ -818,17 +764,16 @@ class SkuterDipoApp {
         this.hud.showCountdown('');
         this.state = 'racing';
       }
-      this.sceneMgr.render();
+      this._renderFrame(dt, timeSec);
       return;
     }
 
     if (this.state === 'paused') {
-      // Pada multiplayer, dunia lawan tetap terinterpolasi meski menu jeda lokal dibuka
       if (this.mp.isActive) {
         this.raceTimeSec += dt;
         this.racerAI.update(dt, this.physics.z, this.raceTimeSec, true);
       }
-      this.sceneMgr.render();
+      this._renderFrame(dt, timeSec);
       return;
     }
 
@@ -857,15 +802,15 @@ class SkuterDipoApp {
           this.audio.nearMiss();
           this.hud.showToast('NEAR MISS! +NITRO', 950);
         },
-        onNitroPad: (pos) => {
+        onNitroPad: () => {
           this.audio.nitroPad();
-          this.particles.burstNitroPad(pos);
+          this.renderer.burstNitroPad();
           this.hud.showToast('NITRO PAD!', 850);
         },
-        onCrash: (pos) => {
+        onCrash: () => {
           this.audio.crash();
-          this.particles.burstCrash(pos);
-          this.sceneMgr.addShake(0.46);
+          this.renderer.burstCrash();
+          this.renderer.addShake(0.6);
           this.hud.flashCrash();
           this.hud.showToast('TABRAKAN!', 850);
         },
@@ -904,31 +849,8 @@ class SkuterDipoApp {
       }
     });
 
-    this.playerRig.group.position.set(
-      this.physics.worldPos.x,
-      this.physics.worldPos.y,
-      this.physics.worldPos.z
-    );
-    this.playerRig.group.rotation.y = this.physics.worldPos.yaw;
-    this.playerRig.group.rotation.x = this.physics.worldPos.pitch;
-    this.playerRig.group.visible =
-      this.physics.invulnTimer <= 0 || Math.floor(this.physics.invulnTimer * 14) % 2 === 0;
-    this.playerRig.updateVisuals({
-      speed: this.physics.speed,
-      steer: this.physics.steerInput,
-      lean: this.physics.lean,
-      tuck: this.physics.tucking,
-      braking: this.physics.braking,
-      nitroActive: this.physics.nitroActive,
-      dt
-    });
-
-    this.track.update(this.physics.z, timeSec);
     this.racerAI.update(dt, this.physics.z, this.raceTimeSec, isRacing || this.mp.isActive);
-    this.particles.emitExhaust(this.physics.worldPos, this.physics.speed, this.physics.nitroActive, dt);
-    this.particles.update(dt);
 
-    // Kirim telemetri multiplayer ~20 Hz
     if (this.mp.isActive && (isRacing || this.state === 'finished')) {
       const aiSnap = this.mp.isHost ? this.racerAI.getAISnapshot() : null;
       this.mp.sendTelemetry(
@@ -948,14 +870,6 @@ class SkuterDipoApp {
       );
     }
 
-    this.sceneMgr.updateChaseCamera({
-      playerWorldPos: this.physics.worldPos,
-      playerSteer: this.physics.steerInput,
-      speedRatio: this.physics.speedRatio,
-      nitroActive: this.physics.nitroActive,
-      dt
-    });
-
     this.audio.updateEngine(this.physics.speedRatio, this.physics.nitroActive, isRacing);
 
     if (isRacing) {
@@ -973,7 +887,7 @@ class SkuterDipoApp {
       this.hud.renderLeaderboard(this._buildLeaderboard());
     }
 
-    this.sceneMgr.render();
+    this._renderFrame(dt, timeSec);
   }
 }
 
