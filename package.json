@@ -1,0 +1,19 @@
+{
+  "name": "scooter-head-race",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Game balapan motor skuter 3D berbasis Three.js dengan kontrol kepala kamera depan untuk HP",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^0.10.22-rc.20250304",
+    "three": "^0.175.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}
