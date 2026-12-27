@@ -521,7 +521,7 @@ export class HudController {
 
   setLowPowerUI(enabled) {
     this.el.lowPowerToggleBtn.classList.toggle('active', Boolean(enabled));
-    this.el.lowPowerToggleBtn.textContent = enabled ? 'Aktif' : 'Otomatis';
+    this.el.lowPowerToggleBtn.textContent = enabled ? 'Aktif' : 'Mati';
   }
 
   setMirrorUI(mirror) {

@@ -610,7 +610,7 @@ export function drawCoinSprite(ctx, x, y, scale, timeSec) {
 export function drawGantrySprite(ctx, leftX, rightX, baseY, scale, label, bg) {
   if (scale < 0.02) return;
   const poleW = Math.max(3, 18 * scale);
-  const h = 230 * scale;
+  const h = 305 * scale;
   const boardH = Math.max(14, 58 * scale);
   const boardY = baseY - h;
 

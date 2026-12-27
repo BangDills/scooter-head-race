@@ -26,7 +26,7 @@ export function getTrackPoint(z) {
     10;
   const x = xRaw * mask;
 
-  const yRaw = 2.6 + Math.sin(z * 0.0052 + 0.4) * 1.9 + Math.sin(z * 0.011) * 0.7;
+  const yRaw = 1.6 + Math.sin(z * 0.0042 + 0.4) * 1.1 + Math.sin(z * 0.009) * 0.4;
   const y = yRaw * mask;
 
   const eps = 1.0;
@@ -38,7 +38,7 @@ export function getTrackPoint(z) {
       Math.cos(z2 * 0.0024) * 10 -
       10) *
     m2;
-  const y2 = (2.6 + Math.sin(z2 * 0.0052 + 0.4) * 1.9 + Math.sin(z2 * 0.011) * 0.7) * m2;
+  const y2 = (1.6 + Math.sin(z2 * 0.0042 + 0.4) * 1.1 + Math.sin(z2 * 0.009) * 0.4) * m2;
 
   const z0 = z - eps;
   const m0 = smoothstep(70, 260, z0) * (1 - smoothstep(RACE_LENGTH - 220, RACE_LENGTH - 40, z0));
@@ -62,7 +62,7 @@ export function getTrackPoint(z) {
 export class TrackBuilder {
   constructor() {
     this.gantries = [
-      { z: 12, label: 'START', bg: '#ff6b2b', isFinish: false },
+      { z: 14, label: 'START', bg: '#ff6b2b', isFinish: false },
       { z: 500, label: '2100 M LAGI', bg: '#2a7d9b', isFinish: false },
       { z: 1300, label: 'TENGAH LINTASAN', bg: '#e08e26', isFinish: false },
       { z: 2100, label: '500 M TERAKHIR!', bg: '#d94f30', isFinish: false },

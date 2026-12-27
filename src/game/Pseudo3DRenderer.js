@@ -25,9 +25,8 @@ export class Pseudo3DRenderer {
     this.height = 844;
     this.dpr = 1;
 
-    this.segLength = 10; // Panjang 1 segmen aspal Pseudo-3D (meter)
-    this.drawDistance = 26; // Jumlah segmen yang digambar (260m ke depan)
-    this.camHeight = 2.65;
+    this.segLength = 2.5; // Panjang 1 segmen aspal halus Pseudo-3D (meter)
+    this.drawDistance = 108; // Jumlah segmen yang digambar (270m ke depan)
     this.skyScroll = 0;
     this.shakeIntensity = 0;
     this.particles = [];
@@ -37,7 +36,7 @@ export class Pseudo3DRenderer {
 
   setLowPower(enabled) {
     this.lowPower = Boolean(enabled);
-    this.drawDistance = this.lowPower ? 20 : 26;
+    this.drawDistance = this.lowPower ? 80 : 108;
     this.resize();
   }
 
@@ -46,7 +45,7 @@ export class Pseudo3DRenderer {
     const cssH = this.canvas.clientHeight || window.innerHeight || 844;
     this.width = cssW;
     this.height = cssH;
-    const maxDpr = this.lowPower ? 0.9 : 1.25;
+    const maxDpr = this.lowPower ? 1.0 : 1.5;
     this.dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.canvas.width = Math.max(1, Math.round(cssW * this.dpr));
     this.canvas.height = Math.max(1, Math.round(cssH * this.dpr));
@@ -278,49 +277,72 @@ export class Pseudo3DRenderer {
       this.shakeIntensity = 0;
     }
 
-    const baseHorizonY = isPortrait ? h * 0.43 : h * 0.46;
-    const playerZ = isShowcase ? (state === 'lobby' ? 0 : 0) : physics.z;
+    const camDist = isShowcase ? 7.8 : 6.8;
+    const camHeight = isShowcase ? 2.0 : 2.65;
+    const baseHorizonY = isShowcase
+      ? isPortrait
+        ? h * 0.27
+        : h * 0.36
+      : isPortrait
+        ? h * 0.39
+        : h * 0.43;
+
+    const playerZ = isShowcase ? 10.0 : physics.z;
     const playerPt = getTrackPoint(playerZ);
-    const baseCamZ = isShowcase ? -9 : playerZ - 8.5;
-    const camX = (isShowcase ? 0 : physics.laneX) * 0.88 + playerPt.x;
-    const camY = playerPt.y + this.camHeight + (physics.nitroActive ? -0.18 : 0);
+    const baseCamZ = playerZ - camDist;
+    const camX = playerPt.x + (isShowcase ? 0 : physics.laneX * 0.65);
+    const camY = playerPt.y + camHeight + (!isShowcase && physics.nitroActive ? -0.14 : 0);
 
     // FOV dinamis sedikit saat Nitro Boost
-    const camDepth = (isPortrait ? 0.78 : 0.92) * (physics.nitroActive ? 0.9 : 1.0);
-    const roadScreenScale = isPortrait ? w * 0.92 : w * 0.62;
-    const horizonY = baseHorizonY + shakeY - playerPt.dy * 22;
+    const camDepth = (isPortrait ? 0.80 : 0.90) * (!isShowcase && physics.nitroActive ? 0.92 : 1.0);
+    const roadScreenScale = isPortrait ? w * 0.68 : w * 0.56;
+    const yScale = isPortrait ? h * 1.08 : h * 0.96;
+    const horizonY = baseHorizonY + shakeY - playerPt.dy * 18;
+    const maxDrawDist = this.drawDistance * this.segLength;
 
-    this._drawSkyAndBackdrop(horizonY, timeSec, isShowcase ? 0 : playerPt.curvature * physics.speed * dt);
+    this._drawSkyAndBackdrop(
+      horizonY,
+      timeSec,
+      isShowcase ? 0 : playerPt.curvature * physics.speed * dt
+    );
 
-    // Hitung proyeksi seluruh segmen jalan dari dekat -> jauh untuk hill clipping (clipY)
-    const startSeg = Math.floor(baseCamZ / this.segLength);
+    // Proyeksi segmen halus dekat -> jauh dengan floating near-plane slice & hill clipping
+    const zNear = baseCamZ + 1.1;
+    const firstBoundary = Math.ceil((zNear + 0.05) / this.segLength) * this.segLength;
     const slices = [];
     let maxY = h;
 
     for (let n = 0; n < this.drawDistance; n++) {
-      const z1 = (startSeg + n) * this.segLength;
-      const z2 = z1 + this.segLength;
+      const z1 = n === 0 ? zNear : firstBoundary + (n - 1) * this.segLength;
+      const z2 = n === 0 ? firstBoundary : z1 + this.segLength;
+      if (z2 - z1 < 0.05) continue;
+
       const relZ1 = z1 - baseCamZ;
       const relZ2 = z2 - baseCamZ;
-      if (relZ2 <= 1.2) continue;
+      if (relZ2 <= 1.1) continue;
 
       const p1 = getTrackPoint(z1);
       const p2 = getTrackPoint(z2);
 
-      const s1 = camDepth / Math.max(1.2, relZ1);
-      const s2 = camDepth / Math.max(1.2, relZ2);
+      const s1 = camDepth / Math.max(1.1, relZ1);
+      const s2 = camDepth / Math.max(1.1, relZ2);
 
       const x1 = w * 0.5 + (p1.x - camX) * s1 * roadScreenScale + shakeX;
-      const y1 = horizonY + (camY - p1.y) * s1 * h * 0.52;
+      const y1 = horizonY + (camY - p1.y) * s1 * yScale;
       const w1 = HALF_ROAD * s1 * roadScreenScale;
 
       const x2 = w * 0.5 + (p2.x - camX) * s2 * roadScreenScale + shakeX;
-      const y2 = horizonY + (camY - p2.y) * s2 * h * 0.52;
+      const y2 = horizonY + (camY - p2.y) * s2 * yScale;
       const w2 = HALF_ROAD * s2 * roadScreenScale;
 
-      if (y1 <= y2 && n > 0) continue; // Terpotong bukit
+      if (y1 <= y2) continue;
+      if (y2 >= maxY) continue;
+
+      const clipY = maxY;
+      maxY = y2;
+
       slices.push({
-        segIdx: startSeg + n,
+        segIdx: Math.floor(z1 / this.segLength),
         z1,
         z2,
         x1,
@@ -331,222 +353,389 @@ export class Pseudo3DRenderer {
         w2,
         s1,
         s2,
-        p1,
-        clipY: maxY
+        clipY,
+        postClipY: maxY
       });
-      if (y2 < maxY) maxY = y2;
     }
 
-    // Gambar permukaan jalan dari JAUH ke DEKAT (Painter's Algorithm)
-    for (let i = slices.length - 1; i >= 0; i--) {
-      const sl = slices[i];
-      const alt = Math.abs(sl.segIdx) % 2 === 0;
-
-      // Bahu kiri (pasir pesisir) & bahu kanan (rumput tropis)
-      const sandColor = alt ? '#e4c28f' : '#d8b27c';
-      const grassColor = alt ? '#5b9e56' : '#4f8c4b';
-      this._drawPoly(ctx, 0, sl.y2, sl.x2 - sl.w2, sl.y2, sl.x1 - sl.w1, sl.y1, 0, sl.y1, sandColor);
-      this._drawPoly(ctx, sl.x2 + sl.w2, sl.y2, w, sl.y2, w, sl.y1, sl.x1 + sl.w1, sl.y1, grassColor);
-
-      // Curb merah-putih khas balapan
-      const cw1 = sl.w1 * 0.11;
-      const cw2 = sl.w2 * 0.11;
-      const curbColor = alt ? '#e54835' : '#fff7ed';
-      this._drawPoly(
-        ctx,
-        sl.x2 - sl.w2 - cw2, sl.y2,
-        sl.x2 - sl.w2, sl.y2,
-        sl.x1 - sl.w1, sl.y1,
-        sl.x1 - sl.w1 - cw1, sl.y1,
-        curbColor
-      );
-      this._drawPoly(
-        ctx,
-        sl.x2 + sl.w2, sl.y2,
-        sl.x2 + sl.w2 + cw2, sl.y2,
-        sl.x1 + sl.w1 + cw1, sl.y1,
-        sl.x1 + sl.w1, sl.y1,
-        curbColor
-      );
-
-      // Aspal bergaris selang-seling agar sensasi kecepatan terasa kuat
-      const roadColor = alt ? '#363842' : '#40434f';
-      this._drawPoly(
-        ctx,
-        sl.x2 - sl.w2, sl.y2,
-        sl.x2 + sl.w2, sl.y2,
-        sl.x1 + sl.w1, sl.y1,
-        sl.x1 - sl.w1, sl.y1,
-        roadColor
-      );
-
-      // Garis tepi putih solid
-      const ew1 = Math.max(1.2, sl.w1 * 0.032);
-      const ew2 = Math.max(1.0, sl.w2 * 0.032);
-      ctx.fillStyle = '#fff5e6';
-      this._drawPoly(
-        ctx,
-        sl.x2 - sl.w2 + ew2, sl.y2,
-        sl.x2 - sl.w2 + ew2 * 2, sl.y2,
-        sl.x1 - sl.w1 + ew1 * 2, sl.y1,
-        sl.x1 - sl.w1 + ew1, sl.y1,
-        '#fff5e6'
-      );
-      this._drawPoly(
-        ctx,
-        sl.x2 + sl.w2 - ew2 * 2, sl.y2,
-        sl.x2 + sl.w2 - ew2, sl.y2,
-        sl.x1 + sl.w1 - ew1, sl.y1,
-        sl.x1 + sl.w1 - ew1 * 2, sl.y1,
-        '#fff5e6'
-      );
-
-      // Marka tengah kuning & pembagi jalur putih putus-putus
-      if (alt) {
-        const mw1 = Math.max(1.2, sl.w1 * 0.025);
-        const mw2 = Math.max(1.0, sl.w2 * 0.025);
-        this._drawPoly(ctx, sl.x2 - mw2, sl.y2, sl.x2 + mw2, sl.y2, sl.x1 + mw1, sl.y1, sl.x1 - mw1, sl.y1, '#ffd166');
-
-        // Pembagi lajur -0.5 & +0.5
-        [-0.5, 0.5].forEach((frac) => {
-          const lx1 = sl.x1 + sl.w1 * frac;
-          const lx2 = sl.x2 + sl.w2 * frac;
-          this._drawPoly(ctx, lx2 - mw2 * 0.7, sl.y2, lx2 + mw2 * 0.7, sl.y2, lx1 + mw1 * 0.7, sl.y1, lx1 - mw1 * 0.7, sl.y1, 'rgba(255,248,238,0.85)');
-        });
+    // Helper mencari batas horizon bukit (clipY) untuk sprite pada koordinat z
+    const getClipYAtZ = (z) => {
+      if (slices.length === 0) return h;
+      if (z < slices[0].z1) return h;
+      let lo = 0;
+      let hi = slices.length - 1;
+      let idx = 0;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (slices[mid].z1 <= z) {
+          idx = mid;
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
       }
+      const sl = slices[idx];
+      return z <= sl.z2 + 0.01 ? sl.clipY : sl.postClipY;
+    };
 
-      // Garis kotak-kotak finis tepat di segmen RACE_LENGTH
-      if (Math.abs(sl.z1 - RACE_LENGTH) < this.segLength) {
-        const sq = 8;
+    const drawCheckeredBand = (sl, yt, yb, rows = 2) => {
+      const sq = 8;
+      for (let r = 0; r < rows; r++) {
+        const t0 = r / rows;
+        const t1 = (r + 1) / rows;
+        const ryTop = yt + (yb - yt) * t0;
+        const ryBot = yt + (yb - yt) * t1 + 0.35;
+        const rxTop = sl.x2 + (sl.x1 - sl.x2) * t0;
+        const rxBot = sl.x2 + (sl.x1 - sl.x2) * t1;
+        const rwTop = sl.w2 + (sl.w1 - sl.w2) * t0;
+        const rwBot = sl.w2 + (sl.w1 - sl.w2) * t1;
         for (let k = 0; k < sq; k++) {
           const f0 = -1 + (k / sq) * 2;
           const f1 = -1 + ((k + 1) / sq) * 2;
           this._drawPoly(
             ctx,
-            sl.x2 + sl.w2 * f0, sl.y2,
-            sl.x2 + sl.w2 * f1, sl.y2,
-            sl.x1 + sl.w1 * f1, sl.y1,
-            sl.x1 + sl.w1 * f0, sl.y1,
-            k % 2 === 0 ? '#1e1b18' : '#fffaf4'
+            rxTop + rwTop * f0, ryTop,
+            rxTop + rwTop * f1, ryTop,
+            rxBot + rwBot * f1, ryBot,
+            rxBot + rwBot * f0, ryBot,
+            (k + r) % 2 === 0 ? '#1e1b18' : '#fffaf4'
           );
         }
       }
+    };
+
+    // Konstanta lebar bahu jalan & posisi pagar pembatas metalik (meter)
+    const grOffset = HALF_ROAD + 1.05;
+    const curbWorldW = 0.65;
+    const beachWorldW = HALF_ROAD * 1.45;
+    const foamWorldW = 0.95;
+
+    // Gambar permukaan jalan dari JAUH ke DEKAT (Painter's Algorithm + overlap anti-celah)
+    for (let i = slices.length - 1; i >= 0; i--) {
+      const sl = slices[i];
+      const alt = Math.floor(sl.segIdx / 2) % 2 === 0;
+      const dashOn = Math.abs(sl.segIdx) % 2 === 0;
+      const yt = sl.y2 - 0.15;
+      const yb = sl.y1 + 0.85;
+
+      // Sisi kiri: laut biru toska -> buih ombak -> pasir pesisir
+      const sandL1 = sl.x1 - sl.w1 - beachWorldW * sl.s1 * roadScreenScale;
+      const sandL2 = sl.x2 - sl.w2 - beachWorldW * sl.s2 * roadScreenScale;
+      const foamR1 = sandL1 + foamWorldW * sl.s1 * roadScreenScale;
+      const foamR2 = sandL2 + foamWorldW * sl.s2 * roadScreenScale;
+
+      if (sandL1 > 0 || sandL2 > 0) {
+        this._drawPoly(
+          ctx,
+          0, yt,
+          Math.max(0, sandL2), yt,
+          Math.max(0, sandL1), yb,
+          0, yb,
+          alt ? '#28a2b8' : '#2495aa'
+        );
+        this._drawPoly(
+          ctx,
+          sandL2, yt,
+          foamR2, yt,
+          foamR1, yb,
+          sandL1, yb,
+          alt ? 'rgba(255, 255, 255, 0.72)' : 'rgba(232, 249, 255, 0.45)'
+        );
+      }
+
+      const sandColor = alt ? '#e8c896' : '#e0c290';
+      const grassColor = alt ? '#589d54' : '#51944e';
+      this._drawPoly(
+        ctx,
+        foamR2, yt,
+        sl.x2 - sl.w2, yt,
+        sl.x1 - sl.w1, yb,
+        foamR1, yb,
+        sandColor
+      );
+      this._drawPoly(
+        ctx,
+        sl.x2 + sl.w2, yt,
+        w, yt,
+        w, yb,
+        sl.x1 + sl.w1, yb,
+        grassColor
+      );
+
+      // Curb merah-putih halus di kiri & kanan jalan
+      const cw1 = curbWorldW * sl.s1 * roadScreenScale;
+      const cw2 = curbWorldW * sl.s2 * roadScreenScale;
+      const curbColor = alt ? '#e54835' : '#fff7ed';
+      this._drawPoly(
+        ctx,
+        sl.x2 - sl.w2 - cw2, yt,
+        sl.x2 - sl.w2, yt,
+        sl.x1 - sl.w1, yb,
+        sl.x1 - sl.w1 - cw1, yb,
+        curbColor
+      );
+      this._drawPoly(
+        ctx,
+        sl.x2 + sl.w2, yt,
+        sl.x2 + sl.w2 + cw2, yt,
+        sl.x1 + sl.w1 + cw1, yb,
+        sl.x1 + sl.w1, yb,
+        curbColor
+      );
+
+      // Aspal mulus dengan kontras ultra-lembut agar tidak tampak potong-potong
+      const roadColor = alt ? '#3b3f4b' : '#3e434f';
+      this._drawPoly(
+        ctx,
+        sl.x2 - sl.w2, yt,
+        sl.x2 + sl.w2, yt,
+        sl.x1 + sl.w1, yb,
+        sl.x1 - sl.w1, yb,
+        roadColor
+      );
+
+      // Garis tepi putih solid
+      const ew1 = Math.max(1.1, sl.w1 * 0.03);
+      const ew2 = Math.max(0.9, sl.w2 * 0.03);
+      this._drawPoly(
+        ctx,
+        sl.x2 - sl.w2 + ew2, yt,
+        sl.x2 - sl.w2 + ew2 * 2, yt,
+        sl.x1 - sl.w1 + ew1 * 2, yb,
+        sl.x1 - sl.w1 + ew1, yb,
+        '#fff5e6'
+      );
+      this._drawPoly(
+        ctx,
+        sl.x2 + sl.w2 - ew2 * 2, yt,
+        sl.x2 + sl.w2 - ew2, yt,
+        sl.x1 + sl.w1 - ew1, yb,
+        sl.x1 + sl.w1 - ew1 * 2, yb,
+        '#fff5e6'
+      );
+
+      // Marka tengah kuning kontinu (super rapi) & pembagi jalur putih putus-putus pendek
+      const mw1 = Math.max(1.1, sl.w1 * 0.024);
+      const mw2 = Math.max(0.9, sl.w2 * 0.024);
+      this._drawPoly(
+        ctx,
+        sl.x2 - mw2, yt,
+        sl.x2 + mw2, yt,
+        sl.x1 + mw1, yb,
+        sl.x1 - mw1, yb,
+        '#ffd166'
+      );
+
+      if (dashOn) {
+        [-0.5, 0.5].forEach((frac) => {
+          const lx1 = sl.x1 + sl.w1 * frac;
+          const lx2 = sl.x2 + sl.w2 * frac;
+          this._drawPoly(
+            ctx,
+            lx2 - mw2 * 0.7, yt,
+            lx2 + mw2 * 0.7, yt,
+            lx1 + mw1 * 0.7, yb,
+            lx1 - mw1 * 0.7, yb,
+            'rgba(255, 248, 238, 0.85)'
+          );
+        });
+      }
+
+      // Garis start kotak-kotak tepat di depan grid (bawah gapura START z=14)
+      if (sl.z1 <= 13.5 && sl.z2 > 13.5) {
+        drawCheckeredBand(sl, yt, yb, 2);
+      }
+
+      // Garis finis kotak-kotak tepat di RACE_LENGTH
+      if (sl.z1 <= RACE_LENGTH && sl.z2 > RACE_LENGTH) {
+        drawCheckeredBand(sl, yt, yb, 2);
+      }
+
+      // Pagar pembatas (guardrail) metalik anime kontinu di kiri & kanan luar curb
+      const gx1L = sl.x1 - grOffset * sl.s1 * roadScreenScale;
+      const gx2L = sl.x2 - grOffset * sl.s2 * roadScreenScale;
+      const gx1R = sl.x1 + grOffset * sl.s1 * roadScreenScale;
+      const gx2R = sl.x2 + grOffset * sl.s2 * roadScreenScale;
+
+      const railBot1 = sl.y1 - 0.36 * sl.s1 * yScale;
+      const railTop1 = sl.y1 - 0.78 * sl.s1 * yScale;
+      const railBot2 = sl.y2 - 0.36 * sl.s2 * yScale;
+      const railTop2 = sl.y2 - 0.78 * sl.s2 * yScale;
+      const railColor = alt ? '#e9eff5' : '#cdd7e2';
+
+      if (Math.abs(sl.segIdx) % 3 === 0) {
+        const pw = Math.max(1.0, 0.16 * sl.s1 * roadScreenScale);
+        ctx.fillStyle = '#5c6672';
+        ctx.fillRect(gx1L - pw * 0.5, railTop1, pw, Math.max(1, sl.y1 - railTop1));
+        ctx.fillRect(gx1R - pw * 0.5, railTop1, pw, Math.max(1, sl.y1 - railTop1));
+      }
+
+      this._drawPoly(
+        ctx,
+        gx2L, railTop2 - 0.15,
+        gx1L, railTop1 - 0.15,
+        gx1L, railBot1 + 0.3,
+        gx2L, railBot2 + 0.3,
+        railColor
+      );
+      this._drawPoly(
+        ctx,
+        gx2R, railTop2 - 0.15,
+        gx1R, railTop1 - 0.15,
+        gx1R, railBot1 + 0.3,
+        gx2R, railBot2 + 0.3,
+        railColor
+      );
+
+      ctx.strokeStyle = 'rgba(29, 22, 21, 0.72)';
+      ctx.lineWidth = Math.max(0.65, Math.min(1.6, sl.s1 * 11));
+      ctx.beginPath();
+      ctx.moveTo(gx2L, railTop2);
+      ctx.lineTo(gx1L, railTop1);
+      ctx.moveTo(gx2L, railBot2);
+      ctx.lineTo(gx1L, railBot1);
+      ctx.moveTo(gx2R, railTop2);
+      ctx.lineTo(gx1R, railTop1);
+      ctx.moveTo(gx2R, railBot2);
+      ctx.lineTo(gx1R, railBot1);
+      ctx.stroke();
     }
 
-    // Helper proyeksi 1 objek dunia -> layar 2D
+    // Helper proyeksi 1 objek dunia -> layar 2D (satu skala konsisten untuk semua entitas)
     const project = (worldX, worldY, worldZ) => {
       const relZ = worldZ - baseCamZ;
-      if (relZ <= 1.2 || relZ > this.drawDistance * this.segLength) return null;
+      if (relZ <= 1.1 || relZ > maxDrawDist) return null;
       const s = camDepth / relZ;
       const sx = w * 0.5 + (worldX - camX) * s * roadScreenScale + shakeX;
-      const sy = horizonY + (camY - worldY) * s * h * 0.52;
+      const sy = horizonY + (camY - worldY) * s * yScale;
       return { sx, sy, s, relZ };
     };
 
-    // Gambar Nitro Pad langsung di atas permukaan jalan
+    const drawClipped = (z, fn) => {
+      const cy = getClipYAtZ(z);
+      if (cy <= 1) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, w, cy);
+      ctx.clip();
+      fn();
+      ctx.restore();
+    };
+
+    // Gambar Nitro Pad langsung di atas permukaan jalan (ter-clip bukit)
     for (let i = 0; i < track.nitroPads.length; i++) {
       const pad = track.nitroPads[i];
-      if (pad.z < baseCamZ + 2 || pad.z > baseCamZ + this.drawDistance * this.segLength) continue;
+      if (pad.z < baseCamZ + 2 || pad.z > baseCamZ + maxDrawDist) continue;
       const pt = getTrackPoint(pad.z);
       const pNear = project(pt.x + pad.laneX, pt.y, pad.z - 2.6);
       const pFar = project(pt.x + pad.laneX, pt.y, pad.z + 3.2);
-      if (!pNear || !pFar) continue;
+      if (!pNear || !pFar || pNear.sy <= pFar.sy) continue;
       const hwNear = 1.25 * pNear.s * roadScreenScale;
       const hwFar = 1.25 * pFar.s * roadScreenScale;
       const pulse = 0.7 + Math.sin(timeSec * 8 + i) * 0.2;
-      this._drawPoly(
-        ctx,
-        pFar.sx - hwFar, pFar.sy,
-        pFar.sx + hwFar, pFar.sy,
-        pNear.sx + hwNear, pNear.sy,
-        pNear.sx - hwNear, pNear.sy,
-        `rgba(46, 224, 198, ${pulse.toFixed(2)})`
-      );
-      this._drawPoly(
-        ctx,
-        pFar.sx - hwFar * 0.55, pFar.sy,
-        pFar.sx + hwFar * 0.55, pFar.sy,
-        pNear.sx + hwNear * 0.55, pNear.sy,
-        pNear.sx - hwNear * 0.55, pNear.sy,
-        'rgba(255, 232, 120, 0.85)'
-      );
+      drawClipped(pad.z, () => {
+        this._drawPoly(
+          ctx,
+          pFar.sx - hwFar, pFar.sy,
+          pFar.sx + hwFar, pFar.sy,
+          pNear.sx + hwNear, pNear.sy,
+          pNear.sx - hwNear, pNear.sy,
+          `rgba(46, 224, 198, ${pulse.toFixed(2)})`
+        );
+        this._drawPoly(
+          ctx,
+          pFar.sx - hwFar * 0.55, pFar.sy,
+          pFar.sx + hwFar * 0.55, pFar.sy,
+          pNear.sx + hwNear * 0.55, pNear.sy,
+          pNear.sx - hwNear * 0.55, pNear.sy,
+          'rgba(255, 232, 120, 0.85)'
+        );
+      });
     }
 
-    // Kumpulkan semua drawable (properti, koin, gapura, traffic, AI, pemain MP) untuk diurutkan jauh->dekat
+    // Kumpulkan semua drawable termasuk PEMAIN LOKAL agar skala & depth sorting identik 100%
     const drawList = [];
 
     for (let i = 0; i < track.props.length; i++) {
       const pr = track.props[i];
-      if (pr.z < baseCamZ + 1.5 || pr.z > baseCamZ + this.drawDistance * this.segLength) continue;
+      if (pr.z < baseCamZ + 1.5 || pr.z > baseCamZ + maxDrawDist) continue;
       const pt = getTrackPoint(pr.z);
       const proj = project(pt.x + pr.offset, pt.y, pr.z);
       if (!proj) continue;
+      const pxPerMeter = proj.s * roadScreenScale;
       drawList.push({
         z: pr.z,
         draw: () => {
-          const spScale = proj.s * (isPortrait ? 8.2 : 9.4) * pr.scale;
-          if (pr.type === 'palm') drawPalmTreeSprite(ctx, proj.sx, proj.sy, spScale, pr.flip);
-          else if (pr.type === 'house') drawHouseSprite(ctx, proj.sx, proj.sy, spScale, pr.color);
-          else if (pr.type === 'lamp') drawLampSprite(ctx, proj.sx, proj.sy, spScale, pr.side);
-          else if (pr.type === 'chevron') drawChevronSignSprite(ctx, proj.sx, proj.sy, spScale, pr.dir);
+          if (pr.type === 'palm') {
+            drawPalmTreeSprite(ctx, proj.sx, proj.sy, (pxPerMeter / 44) * pr.scale, pr.flip);
+          } else if (pr.type === 'house') {
+            drawHouseSprite(ctx, proj.sx, proj.sy, (pxPerMeter / 44) * pr.scale, pr.color);
+          } else if (pr.type === 'lamp') {
+            drawLampSprite(ctx, proj.sx, proj.sy, (pxPerMeter / 46) * pr.scale, pr.side);
+          } else if (pr.type === 'chevron') {
+            drawChevronSignSprite(ctx, proj.sx, proj.sy, (pxPerMeter / 46) * pr.scale, pr.dir);
+          }
         }
       });
     }
 
     for (let i = 0; i < track.gantries.length; i++) {
       const g = track.gantries[i];
-      if (g.z < baseCamZ + 2 || g.z > baseCamZ + this.drawDistance * this.segLength) continue;
+      if (g.z < baseCamZ + 2 || g.z > baseCamZ + maxDrawDist) continue;
       const pt = getTrackPoint(g.z);
       const projL = project(pt.x - HALF_ROAD - 0.5, pt.y, g.z);
       const projR = project(pt.x + HALF_ROAD + 0.5, pt.y, g.z);
       if (!projL || !projR) continue;
+      const gantryScale = (projL.s * roadScreenScale) / 46;
       drawList.push({
         z: g.z,
         draw: () => {
-          drawGantrySprite(ctx, projL.sx, projR.sx, projL.sy, projL.s * 8.6, g.label, g.bg);
+          drawGantrySprite(ctx, projL.sx, projR.sx, projL.sy, gantryScale, g.label, g.bg);
         }
       });
     }
 
     for (let i = 0; i < track.coins.length; i++) {
       const c = track.coins[i];
-      if (c.collected || c.z < baseCamZ + 2 || c.z > baseCamZ + this.drawDistance * this.segLength) continue;
+      if (c.collected || c.z < baseCamZ + 2 || c.z > baseCamZ + maxDrawDist) continue;
       const pt = getTrackPoint(c.z);
       const proj = project(pt.x + c.laneX, pt.y, c.z);
       if (!proj) continue;
+      const coinScale = (proj.s * roadScreenScale) / 44;
       drawList.push({
         z: c.z,
-        draw: () => drawCoinSprite(ctx, proj.sx, proj.sy, proj.s * 7.5, timeSec + i * 0.4)
+        draw: () => drawCoinSprite(ctx, proj.sx, proj.sy, coinScale, timeSec + i * 0.4)
       });
     }
 
     for (let i = 0; i < racerAI.activeTraffic.length; i++) {
       const t = racerAI.activeTraffic[i];
-      if (t.z < baseCamZ + 2 || t.z > baseCamZ + this.drawDistance * this.segLength) continue;
+      if (t.z < baseCamZ + 2 || t.z > baseCamZ + maxDrawDist) continue;
       const pt = getTrackPoint(t.z);
       const proj = project(pt.x + t.laneX, pt.y, t.z);
       if (!proj) continue;
+      const pxPerMeter = proj.s * roadScreenScale;
       drawList.push({
         z: t.z,
         draw: () => {
-          const spScale = proj.s * (isPortrait ? 8.2 : 9.2);
-          if (t.isCone) drawConeClusterSprite(ctx, proj.sx, proj.sy, spScale);
-          else drawCarSprite(ctx, proj.sx, proj.sy, spScale, t.color, t.isVan);
+          if (t.isCone) drawConeClusterSprite(ctx, proj.sx, proj.sy, pxPerMeter / 46);
+          else drawCarSprite(ctx, proj.sx, proj.sy, pxPerMeter / 50, t.color, t.isVan);
         }
       });
     }
 
     for (let i = 0; i < racerAI.rivals.length; i++) {
       const r = racerAI.rivals[i];
-      if (!r.active || r.z < baseCamZ + 2 || r.z > baseCamZ + this.drawDistance * this.segLength) continue;
+      if (!r.active || r.z < baseCamZ + 2 || r.z > baseCamZ + maxDrawDist) continue;
       const pt = getTrackPoint(r.z);
       const proj = project(pt.x + r.laneX, pt.y, r.z);
       if (!proj) continue;
       const pal = getPaletteById(r.paletteId);
+      const scooterScale = (proj.s * roadScreenScale) / 41;
       drawList.push({
         z: r.z,
         draw: () => {
-          drawScooterSprite(ctx, proj.sx, proj.sy, proj.s * (isPortrait ? 7.6 : 8.5), {
+          drawScooterSprite(ctx, proj.sx, proj.sy, scooterScale, {
             palette: pal,
             lean: r.lean,
             nitroActive: r.nitroActive,
@@ -560,15 +749,16 @@ export class Pseudo3DRenderer {
     }
 
     racerAI.remotePlayers.forEach((rp) => {
-      if (!rp.connected || rp.z < baseCamZ + 2 || rp.z > baseCamZ + this.drawDistance * this.segLength) return;
+      if (!rp.connected || rp.z < baseCamZ + 2 || rp.z > baseCamZ + maxDrawDist) return;
       const pt = getTrackPoint(rp.z);
       const proj = project(pt.x + rp.laneX, pt.y, rp.z);
       if (!proj) return;
       const pal = getPaletteById(rp.paletteId);
+      const scooterScale = (proj.s * roadScreenScale) / 41;
       drawList.push({
         z: rp.z,
         draw: () => {
-          drawScooterSprite(ctx, proj.sx, proj.sy, proj.s * (isPortrait ? 7.8 : 8.6), {
+          drawScooterSprite(ctx, proj.sx, proj.sy, scooterScale, {
             palette: pal,
             lean: rp.lean,
             nitroActive: rp.nitroActive,
@@ -582,51 +772,37 @@ export class Pseudo3DRenderer {
       });
     });
 
-    // Urutkan jauh -> dekat
-    drawList.sort((a, b) => b.z - a.z);
-    for (let i = 0; i < drawList.length; i++) {
-      drawList[i].draw();
+    // Skuter pemain lokal menggunakan rumus proyeksi & skala world-space yang persis sama
+    const playerProj = project(playerPt.x + physics.laneX, playerPt.y, playerZ);
+    if (playerProj) {
+      const playerScale = (playerProj.s * roadScreenScale) / 41;
+      const blink =
+        !isShowcase && physics.invulnTimer > 0 && Math.floor(physics.invulnTimer * 14) % 2 === 1;
+      drawList.push({
+        z: playerZ,
+        draw: () => {
+          drawScooterSprite(ctx, playerProj.sx, playerProj.sy, playerScale, {
+            palette: playerPalette,
+            lean: isShowcase ? Math.sin(timeSec * 1.1) * 0.08 : physics.lean,
+            nitroActive: !isShowcase && physics.nitroActive,
+            braking: !isShowcase && physics.braking,
+            tuck: !isShowcase && physics.tucking,
+            speed: isShowcase ? 0 : physics.speed,
+            timeSec,
+            name: state === 'lobby' ? playerName : '',
+            isPlayer: true,
+            blink
+          });
+        }
+      });
     }
 
-    // Skuter pemain di depan kamera
-    const playerBaseY = isShowcase
-      ? isPortrait
-        ? state === 'lobby'
-          ? h * 0.52
-          : h * 0.56
-        : h * 0.84
-      : isPortrait
-        ? h * 0.82
-        : h * 0.91;
-
-    const playerScale = isShowcase
-      ? isPortrait
-        ? Math.min(1.08, w / 365)
-        : 1.1
-      : isPortrait
-        ? Math.min(1.0, w / 390)
-        : 1.02;
-
-    const showcaseX = isShowcase && state === 'lobby'
-      ? w * 0.5 + (physics.laneX / HALF_ROAD) * w * 0.24
-      : w * 0.5;
-
-    const playerScreenX = isShowcase ? showcaseX : w * 0.5 + shakeX * 0.5;
-    const blink =
-      !isShowcase && physics.invulnTimer > 0 && Math.floor(physics.invulnTimer * 14) % 2 === 1;
-
-    drawScooterSprite(ctx, playerScreenX, playerBaseY + shakeY * 0.4, playerScale, {
-      palette: playerPalette,
-      lean: isShowcase ? Math.sin(timeSec * 1.1) * 0.08 : physics.lean,
-      nitroActive: !isShowcase && physics.nitroActive,
-      braking: !isShowcase && physics.braking,
-      tuck: !isShowcase && physics.tucking,
-      speed: isShowcase ? 0 : physics.speed,
-      timeSec,
-      name: state === 'lobby' ? playerName : '',
-      isPlayer: true,
-      blink
-    });
+    // Urutkan jauh -> dekat lalu gambar dengan hill clipping per objek
+    drawList.sort((a, b) => b.z - a.z);
+    for (let i = 0; i < drawList.length; i++) {
+      const item = drawList[i];
+      drawClipped(item.z, item.draw);
+    }
 
     // Efek kecepatan komik & partikel tabrakan
     if (!isShowcase) {

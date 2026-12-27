@@ -2,11 +2,11 @@ import { SCOOTER_PALETTES, getPaletteById } from './ScooterMesh.js';
 import { LANE_POSITIONS, RACE_LENGTH } from './TrackBuilder.js';
 
 const AI_PRESETS = [
-  { name: 'Raka', paletteId: 'mint', laneIdx: 0, startZ: 10.5, baseSpeed: 31.8 },
-  { name: 'Dina', paletteId: 'mustard', laneIdx: 1, startZ: 13.0, baseSpeed: 33.4 },
-  { name: 'Bima', paletteId: 'cobalt', laneIdx: 2, startZ: 13.0, baseSpeed: 32.7 },
-  { name: 'Sari', paletteId: 'berry', laneIdx: 3, startZ: 10.5, baseSpeed: 34.1 },
-  { name: 'Tito', paletteId: 'cream', laneIdx: 1, startZ: 7.5, baseSpeed: 31.2 }
+  { name: 'Raka', paletteId: 'mint', laneIdx: 0, startZ: 10.0, baseSpeed: 31.8 },
+  { name: 'Dina', paletteId: 'mustard', laneIdx: 2, startZ: 10.0, baseSpeed: 33.4 },
+  { name: 'Bima', paletteId: 'cobalt', laneIdx: 3, startZ: 10.0, baseSpeed: 32.7 },
+  { name: 'Sari', paletteId: 'berry', laneIdx: 0, startZ: 7.5, baseSpeed: 34.1 },
+  { name: 'Tito', paletteId: 'cream', laneIdx: 2, startZ: 7.5, baseSpeed: 31.2 }
 ];
 
 const TRAFFIC_COLORS = ['#4f7cac', '#e07a5f', '#81b29a', '#e9c46a', '#cbd5e1', '#c8553d'];
@@ -137,7 +137,7 @@ export class RacerAI {
         freeIdx++;
         r.active = true;
         r.slot = gridSlot;
-        r.z = 6.0;
+        r.z = 10.0;
         r.laneX = LANE_POSITIONS[gridSlot];
         r.targetLaneX = LANE_POSITIONS[gridSlot];
         r.body = pal.body;
@@ -160,7 +160,7 @@ export class RacerAI {
       r.netTargetLean = 0;
     }
 
-    this._syncTrafficSlice(5.0, 0, 0.016);
+    this._syncTrafficSlice(10.0, 0, 0.016);
   }
 
   syncRemotePlayers(playersList = [], localPlayerId = null, placeOnGrid = false) {
@@ -180,7 +180,7 @@ export class RacerAI {
           paletteId: pal.id,
           slot: p.slot ?? 0,
           isAI: false,
-          z: 6.0,
+          z: 10.0,
           laneX: LANE_POSITIONS[p.slot ?? 0] ?? 0,
           speed: 0,
           lean: 0,
@@ -189,7 +189,7 @@ export class RacerAI {
           braking: false,
           finished: false,
           finishTime: null,
-          targetZ: 6.0,
+          targetZ: 10.0,
           targetLaneX: LANE_POSITIONS[p.slot ?? 0] ?? 0,
           targetSpeed: 0,
           targetLean: 0,
@@ -207,9 +207,9 @@ export class RacerAI {
       }
 
       if (placeOnGrid) {
-        entry.z = 6.0;
+        entry.z = 10.0;
         entry.laneX = LANE_POSITIONS[entry.slot] ?? 0;
-        entry.targetZ = 6.0;
+        entry.targetZ = 10.0;
         entry.targetLaneX = entry.laneX;
         entry.speed = 0;
         entry.targetSpeed = 0;

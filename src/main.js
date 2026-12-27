@@ -24,11 +24,8 @@ class SkuterDipoApp {
     this.manualSteerSmooth = 0;
     this.lastFrameMs = performance.now();
 
-    // Watchdog FPS otomatis untuk HP kelas bawah
+    // Mode ringan manual saja (Pseudo-3D sudah ringan tanpa auto downgrade)
     this.lowPowerMode = this._loadLowPower();
-    this.autoLowPowerTriggered = false;
-    this._avgFrameMs = 16.6;
-    this._slowFrameSec = 0;
 
     // Profil pemain tersimpan di localStorage
     this.playerName = this._loadStoredName();
@@ -170,8 +167,6 @@ class SkuterDipoApp {
   toggleLowPower() {
     this.lowPowerMode = !this.lowPowerMode;
     this._saveLowPower(this.lowPowerMode);
-    this.autoLowPowerTriggered = this.lowPowerMode;
-    this._slowFrameSec = 0;
     this.renderer.setLowPower(this.lowPowerMode);
     this.tracker.setLowPower(this.lowPowerMode);
     this.hud.setLowPowerUI(this.lowPowerMode);
@@ -218,7 +213,7 @@ class SkuterDipoApp {
     this.raceTimeSec = 0;
     this.manualSteerSmooth = 0;
     this.racerAI.clearRemotePlayers();
-    this.physics.reset(0.0, 5.0);
+    this.physics.reset(-1.5, 10.0);
     this.track.resetPickups();
     this.racerAI.reset({
       seed: Math.floor(Math.random() * 1e9) + 1,
@@ -246,7 +241,7 @@ class SkuterDipoApp {
     }
 
     const takenPalettes = roomState.players.map((p) => p.paletteId);
-    this.physics.reset(myLane, 6.0);
+    this.physics.reset(myLane, 10.0);
     this.track.resetPickups();
     this.racerAI.reset({
       seed,
@@ -352,7 +347,7 @@ class SkuterDipoApp {
 
     if (this.state === 'lobby') {
       const myLane = LANE_POSITIONS[me?.slot ?? 0] ?? 0;
-      this.physics.z = 6.0;
+      this.physics.z = 10.0;
       this.physics.laneX = myLane;
       for (const r of this.racerAI.rivals) r.active = false;
       this.racerAI.syncRemotePlayers(roomState.players, this.mp.localId, true);
@@ -681,28 +676,6 @@ class SkuterDipoApp {
     const dt = Math.min(0.05, Math.max(0.001, rawDtMs / 1000));
     this.lastFrameMs = nowMs;
     const timeSec = nowMs / 1000;
-
-    // Watchdog FPS otomatis saat balapan
-    if (
-      this.state === 'racing' &&
-      !this.lowPowerMode &&
-      !this.autoLowPowerTriggered &&
-      this.raceTimeSec > 1.5
-    ) {
-      const clampedMs = Math.min(100, Math.max(4, rawDtMs));
-      this._avgFrameMs = this._avgFrameMs * 0.92 + clampedMs * 0.08;
-      if (this._avgFrameMs > 30) {
-        this._slowFrameSec += dt;
-        if (this._slowFrameSec >= 2.5) {
-          this.autoLowPowerTriggered = true;
-          this.renderer.setLowPower(true);
-          this.tracker.setLowPower(true);
-          this.hud.showToast('MODE RINGAN AKTIF (OPTIMASI FPS)', 1800);
-        }
-      } else {
-        this._slowFrameSec = Math.max(0, this._slowFrameSec - dt * 0.5);
-      }
-    }
 
     // Sensor kamera hanya diproses saat dibutuhkan; overlay 2D hanya saat kalibrasi
     const needsTracking =
