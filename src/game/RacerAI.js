@@ -1,21 +1,31 @@
 import * as THREE from 'three';
-import { createScooterRig } from './ScooterMesh.js';
+import { SCOOTER_PALETTES, createScooterRig, getPaletteById } from './ScooterMesh.js';
 import { getTrackPoint, LANE_POSITIONS, RACE_LENGTH } from './TrackBuilder.js';
 
 const AI_PRESETS = [
-  { name: 'Raka', body: '#2ec4b6', accent: '#ffffff', helmet: '#f4b942', laneIdx: 0, startZ: 10.5, baseSpeed: 31.8 },
-  { name: 'Dina', body: '#f4b942', accent: '#1e242b', helmet: '#ff5a36', laneIdx: 1, startZ: 13.0, baseSpeed: 33.4 },
-  { name: 'Bima', body: '#2b6cb0', accent: '#e6f4ff', helmet: '#f6ad55', laneIdx: 2, startZ: 13.0, baseSpeed: 32.7 },
-  { name: 'Sari', body: '#e76f51', accent: '#fff4e6', helmet: '#2a9d8f', laneIdx: 3, startZ: 10.5, baseSpeed: 34.1 },
-  { name: 'Tito', body: '#f4efe6', accent: '#3d5a80', helmet: '#e04f26', laneIdx: 1, startZ: 7.5, baseSpeed: 31.2 }
+  { name: 'Raka', paletteId: 'mint', laneIdx: 0, startZ: 10.5, baseSpeed: 31.8 },
+  { name: 'Dina', paletteId: 'mustard', laneIdx: 1, startZ: 13.0, baseSpeed: 33.4 },
+  { name: 'Bima', paletteId: 'cobalt', laneIdx: 2, startZ: 13.0, baseSpeed: 32.7 },
+  { name: 'Sari', paletteId: 'berry', laneIdx: 3, startZ: 10.5, baseSpeed: 34.1 },
+  { name: 'Tito', paletteId: 'cream', laneIdx: 1, startZ: 7.5, baseSpeed: 31.2 }
 ];
 
 const TRAFFIC_COLORS = [0x4f7cac, 0xe07a5f, 0x81b29a, 0xe9c46a, 0xd8dee9, 0xc8553d];
 
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 function createCarMesh(colorHex, isVan) {
   const g = new THREE.Group();
 
-  // Blob shadow sederhana
   const shadow = new THREE.Mesh(
     new THREE.PlaneGeometry(2.35, isVan ? 4.9 : 4.4),
     new THREE.MeshBasicMaterial({ color: 0x160f0b, transparent: true, opacity: 0.36, depthWrite: false })
@@ -45,14 +55,12 @@ function createCarMesh(colorHex, isVan) {
   roof.position.set(0, 0.36 + bodyH + cabinH * 0.9, isVan ? -0.1 : -0.15);
   g.add(roof);
 
-  // Lampu belakang merah (jelas terlihat saat mendekat)
   [-0.62, 0.62].forEach((tx) => {
     const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.08), tailMat);
     tl.position.set(tx, 0.76, -bodyL * 0.5 - 0.01);
     g.add(tl);
   });
 
-  // Roda
   const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 10);
   wheelGeo.rotateZ(Math.PI / 2);
   [
@@ -66,6 +74,7 @@ function createCarMesh(colorHex, isVan) {
     g.add(w);
   });
 
+  g.userData.bodyMat = bodyMat;
   return g;
 }
 
@@ -98,156 +107,427 @@ export class RacerAI {
   constructor(scene) {
     this.scene = scene;
     this.rivals = [];
-    this.traffic = [];
+    this.trafficSchedule = [];
+    this.activeTraffic = [];
+    this.carPool = [];
+    this.vanPool = [];
+    this.conePool = [];
+    this.remotePlayers = new Map(); // peerId -> remote racer state + rig
+    this.mode = 'solo'; // 'solo' | 'multiplayer'
+    this.isHostAuthority = true;
+
     this._initRivals();
-    this._initTrafficPool();
+    this._initTrafficPools();
   }
 
   _initRivals() {
-    this.rivals = AI_PRESETS.map((p) => {
-      const rig = createScooterRig(p.body, p.accent, p.helmet);
+    this.rivals = AI_PRESETS.map((p, idx) => {
+      const pal = getPaletteById(p.paletteId);
+      const rig = createScooterRig(pal.body, pal.accent, pal.helmet);
+      rig.setLabel(p.name, pal.body);
       this.scene.add(rig.group);
       return {
+        id: `ai-${idx}`,
         name: p.name,
-        body: p.body,
+        body: pal.body,
+        paletteId: pal.id,
+        slot: idx,
         rig,
+        active: true,
+        isAI: true,
         z: p.startZ,
         laneX: LANE_POSITIONS[p.laneIdx],
         targetLaneX: LANE_POSITIONS[p.laneIdx],
         speed: 0,
         baseSpeed: p.baseSpeed,
         lean: 0,
-        laneCooldown: 1 + Math.random() * 2,
+        laneCooldown: 1 + idx * 0.3,
         finished: false,
         finishTime: null,
         startZ: p.startZ,
-        startLane: LANE_POSITIONS[p.laneIdx]
+        startLane: LANE_POSITIONS[p.laneIdx],
+        // Target untuk interpolasi Guest di multiplayer
+        netTargetZ: p.startZ,
+        netTargetLaneX: LANE_POSITIONS[p.laneIdx],
+        netTargetSpeed: 0,
+        netTargetLean: 0
       };
     });
   }
 
-  _initTrafficPool() {
-    // Pool 12 rintangan (9 mobil/van + 3 kelompok traffic cone)
-    for (let i = 0; i < 12; i++) {
-      const isCone = i >= 9;
-      const isVan = i % 3 === 0;
-      const mesh = isCone
-        ? createConeClusterMesh()
-        : createCarMesh(TRAFFIC_COLORS[i % TRAFFIC_COLORS.length], isVan);
+  _initTrafficPools() {
+    // Visual pool tetap: 8 sedan + 4 van + 4 kelompok cone (60 FPS di HP)
+    for (let i = 0; i < 8; i++) {
+      const mesh = createCarMesh(TRAFFIC_COLORS[i % TRAFFIC_COLORS.length], false);
+      mesh.visible = false;
       this.scene.add(mesh);
-      this.traffic.push({
-        id: i,
-        mesh,
+      this.carPool.push(mesh);
+    }
+    for (let i = 0; i < 4; i++) {
+      const mesh = createCarMesh(TRAFFIC_COLORS[(i + 2) % TRAFFIC_COLORS.length], true);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.vanPool.push(mesh);
+    }
+    for (let i = 0; i < 4; i++) {
+      const mesh = createConeClusterMesh();
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.conePool.push(mesh);
+    }
+  }
+
+  _generateTrafficSchedule(seed) {
+    const rand = mulberry32(seed);
+    this.trafficSchedule = [];
+    let zCursor = 115;
+    let id = 0;
+    let prevLane = -1;
+
+    while (zCursor < RACE_LENGTH - 110) {
+      const rType = rand();
+      const isCone = rType > 0.78;
+      const isVan = !isCone && rType < 0.28;
+      let laneIdx = Math.floor(rand() * 4);
+      if (laneIdx === prevLane) laneIdx = (laneIdx + 1 + Math.floor(rand() * 3)) % 4;
+      prevLane = laneIdx;
+
+      // Pastikan posisi aman dan tidak membuat tembok 4 jalur
+      const speed = isCone ? 0 : 10.5 + Math.floor(rand() * 4) * 2.1;
+      this.trafficSchedule.push({
+        id: id++,
+        initialZ: zCursor,
+        z: zCursor,
+        laneX: LANE_POSITIONS[laneIdx],
+        speed,
         isCone,
-        speed: isCone ? 0 : 12 + (i % 4) * 2.2,
-        z: -50,
-        laneX: 0,
+        isVan,
+        colorIdx: Math.floor(rand() * TRAFFIC_COLORS.length),
         halfW: isCone ? 0.85 : 1.05,
         halfL: isCone ? 0.75 : isVan ? 2.2 : 2.0,
         nearMissAwarded: false,
         hitCooldown: 0,
-        active: false
+        active: true
       });
+
+      zCursor += isCone ? 46 + rand() * 14 : 36 + rand() * 18;
     }
   }
 
-  reset() {
+  /**
+   * Reset lintasan, traffic deterministik berbasis seed, dan daftar AI.
+   * @param {Object} opts
+   * @param {number} [opts.seed=20261227]
+   * @param {'solo'|'multiplayer'} [opts.mode='solo']
+   * @param {number[]} [opts.aiSlots=[]] slot 0..3 yg diisi AI saat multiplayer
+   * @param {string[]} [opts.takenPaletteIds=[]] warna yg sudah dipakai pemain manusia
+   * @param {boolean} [opts.isHostAuthority=true]
+   */
+  reset({
+    seed = 20261227,
+    mode = 'solo',
+    aiSlots = [],
+    takenPaletteIds = [],
+    isHostAuthority = true
+  } = {}) {
+    this.mode = mode;
+    this.isHostAuthority = isHostAuthority;
+    this._generateTrafficSchedule(seed);
+    this.activeTraffic = [];
+
+    const taken = new Set(takenPaletteIds);
+    const freePalettes = SCOOTER_PALETTES.filter((p) => !taken.has(p.id));
+    let freeIdx = 0;
+
     for (let i = 0; i < this.rivals.length; i++) {
       const r = this.rivals[i];
-      r.z = r.startZ;
-      r.laneX = r.startLane;
-      r.targetLaneX = r.startLane;
+      if (mode === 'solo') {
+        r.active = true;
+        r.slot = i;
+        r.z = r.startZ;
+        r.laneX = r.startLane;
+        r.targetLaneX = r.startLane;
+        const preset = AI_PRESETS[i];
+        const pal = getPaletteById(preset.paletteId);
+        r.body = pal.body;
+        r.paletteId = pal.id;
+        r.rig.setColor(pal.body, pal.accent, pal.helmet);
+        r.rig.setLabel(preset.name, pal.body);
+      } else {
+        if (i < aiSlots.length) {
+          const gridSlot = aiSlots[i];
+          r.active = true;
+          r.slot = gridSlot;
+          r.z = 6.0;
+          r.laneX = LANE_POSITIONS[gridSlot];
+          r.targetLaneX = LANE_POSITIONS[gridSlot];
+          const pal = freePalettes[freeIdx % freePalettes.length] || SCOOTER_PALETTES[i % SCOOTER_PALETTES.length];
+          freeIdx++;
+          r.body = pal.body;
+          r.paletteId = pal.id;
+          r.rig.setColor(pal.body, pal.accent, pal.helmet);
+          r.rig.setLabel(`AI ${AI_PRESETS[i].name}`, pal.body);
+        } else {
+          r.active = false;
+        }
+      }
+
       r.speed = 0;
       r.lean = 0;
       r.finished = false;
       r.finishTime = null;
-      r.laneCooldown = 1.2 + Math.random() * 1.5;
-      this._placeScooter(r, 0.016);
+      r.laneCooldown = 1.1 + i * 0.25;
+      r.netTargetZ = r.z;
+      r.netTargetLaneX = r.laneX;
+      r.netTargetSpeed = 0;
+      r.netTargetLean = 0;
+      r.rig.group.visible = r.active;
+      if (r.active) {
+        this._placeScooter(r, 0.016);
+      }
     }
 
-    // Sebar traffic awal dengan aman — selalu sisakan minimal 2 jalur kosong per baris Z
-    let zCursor = 120;
-    for (let i = 0; i < this.traffic.length; i++) {
-      const t = this.traffic[i];
-      t.active = true;
-      t.nearMissAwarded = false;
-      t.hitCooldown = 0;
-      t.z = zCursor;
-      const laneIdx = (i * 3 + Math.floor(Math.random() * 2)) % 4;
-      t.laneX = LANE_POSITIONS[laneIdx];
-      this._placeTraffic(t);
-      zCursor += t.isCone ? 48 : 34 + (i % 3) * 14;
+    this._hideAllTrafficMeshes();
+    this._syncTrafficVisuals(5.0, 0, 0.016);
+  }
+
+  _hideAllTrafficMeshes() {
+    for (const m of this.carPool) m.visible = false;
+    for (const m of this.vanPool) m.visible = false;
+    for (const m of this.conePool) m.visible = false;
+  }
+
+  /**
+   * Sinkronkan rig 3D pemain manusia jarak jauh sesuai daftar roomState.players.
+   */
+  syncRemotePlayers(playersList = [], localPlayerId = null, placeOnGrid = false) {
+    const keepIds = new Set();
+
+    for (const p of playersList) {
+      if (p.id === localPlayerId) continue;
+      keepIds.add(p.id);
+      const pal = getPaletteById(p.paletteId);
+      let entry = this.remotePlayers.get(p.id);
+
+      if (!entry) {
+        const rig = createScooterRig(pal.body, pal.accent, pal.helmet);
+        rig.setLabel(p.name, pal.body);
+        this.scene.add(rig.group);
+        entry = {
+          id: p.id,
+          name: p.name,
+          body: pal.body,
+          paletteId: pal.id,
+          slot: p.slot ?? 0,
+          rig,
+          isAI: false,
+          z: 6.0,
+          laneX: LANE_POSITIONS[p.slot ?? 0] ?? 0,
+          speed: 0,
+          lean: 0,
+          steer: 0,
+          nitroActive: false,
+          braking: false,
+          finished: false,
+          finishTime: null,
+          targetZ: 6.0,
+          targetLaneX: LANE_POSITIONS[p.slot ?? 0] ?? 0,
+          targetSpeed: 0,
+          targetLean: 0,
+          targetSteer: 0,
+          recvTimeMs: performance.now(),
+          connected: p.connected !== false
+        };
+        this.remotePlayers.set(p.id, entry);
+      } else {
+        entry.name = p.name;
+        entry.slot = p.slot ?? entry.slot;
+        entry.connected = p.connected !== false;
+        if (entry.paletteId !== pal.id) {
+          entry.paletteId = pal.id;
+          entry.body = pal.body;
+          entry.rig.setColor(pal.body, pal.accent, pal.helmet);
+        }
+        entry.rig.setLabel(p.name, pal.body);
+      }
+
+      if (placeOnGrid) {
+        entry.z = 6.0;
+        entry.laneX = LANE_POSITIONS[entry.slot] ?? 0;
+        entry.targetZ = 6.0;
+        entry.targetLaneX = entry.laneX;
+        entry.speed = 0;
+        entry.targetSpeed = 0;
+        entry.lean = 0;
+        entry.targetLean = 0;
+        entry.steer = 0;
+        entry.targetSteer = 0;
+        entry.nitroActive = false;
+        entry.braking = false;
+        entry.finished = false;
+        entry.finishTime = null;
+        this._placeRemote(entry, 0.016);
+      }
+      entry.rig.group.visible = entry.connected;
+    }
+
+    // Bersihkan pemain yang keluar room
+    for (const [id, entry] of this.remotePlayers.entries()) {
+      if (!keepIds.has(id)) {
+        this.scene.remove(entry.rig.group);
+        entry.rig.disposeLabel?.();
+        this.remotePlayers.delete(id);
+      }
+    }
+  }
+
+  clearRemotePlayers() {
+    for (const [, entry] of this.remotePlayers.entries()) {
+      this.scene.remove(entry.rig.group);
+      entry.rig.disposeLabel?.();
+    }
+    this.remotePlayers.clear();
+  }
+
+  pushRemoteState(peerId, pkt) {
+    const entry = this.remotePlayers.get(peerId);
+    if (!entry) return;
+    entry.targetZ = pkt.z;
+    entry.targetLaneX = pkt.x;
+    entry.targetSpeed = pkt.v;
+    entry.targetLean = pkt.l;
+    entry.targetSteer = pkt.st;
+    entry.nitroActive = Boolean(pkt.n);
+    entry.braking = Boolean(pkt.b);
+    entry.finished = Boolean(pkt.f);
+    if (entry.finished && pkt.ft > 0) entry.finishTime = pkt.ft;
+    entry.recvTimeMs = performance.now();
+  }
+
+  getAISnapshot() {
+    const out = [];
+    for (const r of this.rivals) {
+      if (!r.active) continue;
+      out.push({
+        s: r.slot,
+        z: Math.round(r.z * 100) / 100,
+        x: Math.round(r.laneX * 100) / 100,
+        v: Math.round(r.speed * 10) / 10,
+        l: Math.round(r.lean * 100) / 100,
+        f: r.finished ? 1 : 0,
+        ft: r.finished && r.finishTime ? Math.round(r.finishTime * 100) / 100 : 0
+      });
+    }
+    return out;
+  }
+
+  applyAISnapshot(snapshotList) {
+    if (!Array.isArray(snapshotList)) return;
+    for (const item of snapshotList) {
+      const r = this.rivals.find((rv) => rv.active && rv.slot === item.s);
+      if (!r) continue;
+      r.netTargetZ = item.z;
+      r.netTargetLaneX = item.x;
+      r.netTargetSpeed = item.v;
+      r.netTargetLean = item.l;
+      if (item.f) {
+        r.finished = true;
+        if (item.ft > 0) r.finishTime = item.ft;
+      }
     }
   }
 
   updateIdle() {
     for (let i = 0; i < this.rivals.length; i++) {
-      this._placeScooter(this.rivals[i], 0.016);
+      const r = this.rivals[i];
+      r.rig.group.visible = r.active;
+      if (r.active) this._placeScooter(r, 0.016);
     }
+    this.remotePlayers.forEach((rp) => {
+      if (rp.connected) {
+        rp.rig.group.visible = true;
+        this._placeRemote(rp, 0.016);
+      }
+    });
   }
 
-  update(dt, playerZ, raceTimeSec, isRacing) {
-    // 1. Update traffic pool & recycle jauh di belakang pemain
-    let maxTrafficZ = playerZ + 110;
-    for (let i = 0; i < this.traffic.length; i++) {
-      if (this.traffic[i].z > maxTrafficZ) maxTrafficZ = this.traffic[i].z;
-    }
+  _syncTrafficVisuals(playerZ, raceTimeSec, dt) {
+    this.activeTraffic = [];
+    let carIdx = 0;
+    let vanIdx = 0;
+    let coneIdx = 0;
 
-    for (let i = 0; i < this.traffic.length; i++) {
-      const t = this.traffic[i];
-      if (!t.active) continue;
-      if (isRacing) {
-        t.z += t.speed * dt;
-      }
-      if (t.hitCooldown > 0) t.hitCooldown -= dt;
+    for (let i = 0; i < this.trafficSchedule.length; i++) {
+      const t = this.trafficSchedule[i];
+      if (t.hitCooldown > 0) t.hitCooldown = Math.max(0, t.hitCooldown - dt);
+      t.z = t.initialZ + t.speed * raceTimeSec;
 
-      // Daur ulang jika sudah dilewati pemain & masih jauh dari garis finis
-      if (t.z < playerZ - 26) {
-        const nextZ = Math.max(playerZ + 160, maxTrafficZ + 28 + Math.random() * 24);
-        if (nextZ < RACE_LENGTH - 90) {
-          t.z = nextZ;
-          maxTrafficZ = nextZ;
-          t.nearMissAwarded = false;
-          t.hitCooldown = 0;
+      if (t.z >= RACE_LENGTH - 35) continue;
+      const dist = t.z - playerZ;
+      if (dist < -26 || dist > 235) continue;
 
-          // Pilih jalur aman: jangan blokir semua jalur jika ada traffic dekat
-          const occupiedNear = new Set();
-          for (let j = 0; j < this.traffic.length; j++) {
-            if (j === i) continue;
-            if (Math.abs(this.traffic[j].z - t.z) < 22) {
-              occupiedNear.add(Math.round(this.traffic[j].laneX));
-            }
-          }
-          const candidates = LANE_POSITIONS.filter((lx) => !occupiedNear.has(Math.round(lx)));
-          // Pastikan selalu tersisa minimal 2 jalur kosong
-          if (occupiedNear.size >= 2 && candidates.length > 0) {
-            t.z += 22;
-          }
-          const pool = candidates.length > 0 ? candidates : LANE_POSITIONS;
-          t.laneX = pool[Math.floor(Math.random() * pool.length)];
-        } else {
-          t.active = false;
-          t.mesh.visible = false;
-          continue;
+      this.activeTraffic.push(t);
+
+      let mesh = null;
+      if (t.isCone) {
+        if (coneIdx < this.conePool.length) mesh = this.conePool[coneIdx++];
+      } else if (t.isVan) {
+        if (vanIdx < this.vanPool.length) {
+          mesh = this.vanPool[vanIdx++];
+          mesh.userData.bodyMat?.color.setHex(TRAFFIC_COLORS[t.colorIdx]);
+        }
+      } else {
+        if (carIdx < this.carPool.length) {
+          mesh = this.carPool[carIdx++];
+          mesh.userData.bodyMat?.color.setHex(TRAFFIC_COLORS[t.colorIdx]);
         }
       }
 
-      t.mesh.visible = t.z < RACE_LENGTH - 40 && Math.abs(t.z - playerZ) < 240;
-      if (t.mesh.visible) {
-        this._placeTraffic(t);
+      if (mesh) {
+        const pt = getTrackPoint(t.z);
+        mesh.position.set(pt.x + t.laneX, pt.y, t.z);
+        mesh.rotation.y = Math.atan(pt.dx);
+        mesh.rotation.x = -Math.atan(pt.dy) * 0.65;
+        mesh.visible = true;
       }
     }
 
-    // 2. Update 5 pembalap AI dengan rubber-banding lembut & hindar traffic
+    for (; carIdx < this.carPool.length; carIdx++) this.carPool[carIdx].visible = false;
+    for (; vanIdx < this.vanPool.length; vanIdx++) this.vanPool[vanIdx].visible = false;
+    for (; coneIdx < this.conePool.length; coneIdx++) this.conePool[coneIdx].visible = false;
+  }
+
+  update(dt, playerZ, raceTimeSec, isRacing) {
+    // 1. Update traffic deterministik tersinkron
+    this._syncTrafficVisuals(playerZ, isRacing ? raceTimeSec : 0, dt);
+
+    // 2. Update AI scooters
     for (let i = 0; i < this.rivals.length; i++) {
       const r = this.rivals[i];
+      if (!r.active) {
+        r.rig.group.visible = false;
+        continue;
+      }
+      r.rig.group.visible = true;
+
       if (!isRacing) {
         this._placeScooter(r, dt);
         continue;
       }
 
-      const gap = playerZ - r.z; // positif jika pemain di depan AI
-      const rubberBand = Math.max(-3.6, Math.min(4.6, gap * 0.04));
+      if (this.mode === 'multiplayer' && !this.isHostAuthority) {
+        // Guest melakukan interpolasi mulus snapshot AI dari Host
+        const alpha = 1 - Math.exp(-10 * dt);
+        r.z += (r.netTargetZ - r.z) * alpha;
+        r.laneX += (r.netTargetLaneX - r.laneX) * alpha;
+        r.speed += (r.netTargetSpeed - r.speed) * alpha;
+        r.lean += (r.netTargetLean - r.lean) * alpha;
+        this._placeScooter(r, dt);
+        continue;
+      }
+
+      const gap = playerZ - r.z;
+      const rubberBand = this.mode === 'solo' ? Math.max(-3.6, Math.min(4.6, gap * 0.04)) : 0;
       let targetSpeed = r.baseSpeed + rubberBand;
       if (r.finished) targetSpeed = 16;
 
@@ -259,12 +539,10 @@ export class RacerAI {
         r.finishTime = raceTimeSec;
       }
 
-      // Cek rintangan di depan -> pindah jalur mulus
       r.laneCooldown -= dt;
       let blockedAhead = false;
-      for (let j = 0; j < this.traffic.length; j++) {
-        const t = this.traffic[j];
-        if (!t.active) continue;
+      for (let j = 0; j < this.activeTraffic.length; j++) {
+        const t = this.activeTraffic[j];
         const dz = t.z - r.z;
         if (dz > 2 && dz < 36 && Math.abs(t.laneX - r.targetLaneX) < 1.9) {
           blockedAhead = true;
@@ -274,9 +552,8 @@ export class RacerAI {
 
       if (blockedAhead || r.laneCooldown <= 0) {
         const safeLanes = LANE_POSITIONS.filter((lx) => {
-          for (let j = 0; j < this.traffic.length; j++) {
-            const t = this.traffic[j];
-            if (!t.active) continue;
+          for (let j = 0; j < this.activeTraffic.length; j++) {
+            const t = this.activeTraffic[j];
             const dz = t.z - r.z;
             if (dz > -4 && dz < 38 && Math.abs(t.laneX - lx) < 2.0) return false;
           }
@@ -298,6 +575,29 @@ export class RacerAI {
 
       this._placeScooter(r, dt);
     }
+
+    // 3. Interpolasi halus pemain manusia jarak jauh
+    this.updateRemotePlayers(dt);
+  }
+
+  updateRemotePlayers(dt) {
+    const nowMs = performance.now();
+    const alpha = 1 - Math.exp(-11 * dt);
+    this.remotePlayers.forEach((rp) => {
+      if (!rp.connected) {
+        rp.rig.group.visible = false;
+        return;
+      }
+      rp.rig.group.visible = true;
+      const extrapSec = Math.min(0.15, Math.max(0, (nowMs - rp.recvTimeMs) / 1000));
+      const predictedZ = rp.targetZ + rp.targetSpeed * extrapSec * 0.65;
+      rp.z += (predictedZ - rp.z) * alpha;
+      rp.laneX += (rp.targetLaneX - rp.laneX) * alpha;
+      rp.speed += (rp.targetSpeed - rp.speed) * alpha;
+      rp.lean += (rp.targetLean - rp.lean) * alpha;
+      rp.steer += (rp.targetSteer - rp.steer) * alpha;
+      this._placeRemote(rp, dt);
+    });
   }
 
   _placeScooter(r, dt) {
@@ -316,17 +616,67 @@ export class RacerAI {
     });
   }
 
-  _placeTraffic(t) {
-    const pt = getTrackPoint(t.z);
-    t.mesh.position.set(pt.x + t.laneX, pt.y, t.z);
-    t.mesh.rotation.y = Math.atan(pt.dx);
-    t.mesh.rotation.x = -Math.atan(pt.dy) * 0.65;
+  _placeRemote(rp, dt) {
+    const pt = getTrackPoint(rp.z);
+    rp.rig.group.position.set(pt.x + rp.laneX, pt.y, rp.z);
+    rp.rig.group.rotation.y = Math.atan(pt.dx) - rp.steer * 0.08;
+    rp.rig.group.rotation.x = -Math.atan(pt.dy) * 0.65;
+    rp.rig.updateVisuals({
+      speed: rp.speed,
+      steer: rp.steer,
+      lean: rp.lean,
+      tuck: rp.nitroActive || rp.speed > 36,
+      braking: rp.braking,
+      nitroActive: rp.nitroActive,
+      dt
+    });
   }
 
-  getRank(playerZ) {
+  getActiveCompetitors() {
+    const list = [];
+    for (const r of this.rivals) {
+      if (r.active) {
+        list.push({
+          id: r.id,
+          name: r.name,
+          body: r.body,
+          z: r.z,
+          finished: r.finished,
+          finishTime: r.finishTime,
+          isAI: true
+        });
+      }
+    }
+    this.remotePlayers.forEach((rp) => {
+      list.push({
+        id: rp.id,
+        name: rp.name,
+        body: rp.body,
+        z: rp.z,
+        finished: rp.finished,
+        finishTime: rp.finishTime,
+        isAI: false
+      });
+    });
+    return list;
+  }
+
+  getTotalRacers() {
+    return 1 + this.getActiveCompetitors().length;
+  }
+
+  getRank(playerZ, playerFinished = false, playerFinishTime = 0) {
     let rank = 1;
-    for (let i = 0; i < this.rivals.length; i++) {
-      if (this.rivals[i].z > playerZ) rank++;
+    const competitors = this.getActiveCompetitors();
+    for (let i = 0; i < competitors.length; i++) {
+      const c = competitors[i];
+      if (playerFinished && c.finished) {
+        if ((c.finishTime ?? Infinity) < playerFinishTime) rank++;
+      } else if (c.finished && !playerFinished) {
+        rank++;
+      } else if (!c.finished && !playerFinished && c.z > playerZ) {
+        rank++;
+      }
     }
     return rank;
   }

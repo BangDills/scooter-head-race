@@ -11,15 +11,15 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       name="description"
-      content="Skuter GP — Game balapan motor skuter 3D berbasis Three.js dengan kontrol kepala kamera depan khusus HP."
+      content="Skuter Dipo — Game balapan motor skuter 3D kontrol kepala & multiplayer 4 pemain khusus HP."
     />
-    <title>Skuter GP — Balap Skuter Kontrol Kepala</title>
+    <title>Skuter Dipo</title>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./src/style.css" />
@@ -27,7 +27,7 @@
   <body>
     <div id="app">
       <!-- Kanvas 3D Full-Screen -->
-      <canvas id="game-canvas" aria-label="Lintasan 3D Skuter GP"></canvas>
+      <canvas id="game-canvas" aria-label="Lintasan 3D Skuter Dipo"></canvas>
 
       <!-- Efek Speed Lines saat Nitro Boost -->
       <div id="speed-lines" aria-hidden="true"></div>
@@ -42,17 +42,32 @@
         <div id="cam-status-dot" class="cam-dot" aria-hidden="true"></div>
       </div>
 
-      <!-- LAYAR 1: MENU UTAMA (Bottom-Sheet agar skuter 3D terlihat jelas di atas) -->
+      <!-- LAYAR 1: MENU UTAMA -->
       <section id="menu-screen" class="screen-overlay menu-overlay">
         <header class="hero-brand">
-          <div class="brand-kicker">THREE.JS • KAMERA DEPAN HP</div>
-          <h1 class="brand-title">SKUTER <span>GP</span></h1>
+          <h1 class="brand-title">SKUTER <span>DIPO</span></h1>
         </header>
 
         <div class="menu-sheet glass-panel">
-          <!-- Pilihan Warna Skuter -->
-          <div class="sheet-row">
-            <span class="row-label">Warna Skuter</span>
+          <!-- Input Nama Pemain -->
+          <div class="field-group">
+            <label class="row-label" for="player-name-input">Nama Pemain</label>
+            <input
+              id="player-name-input"
+              class="text-input name-input"
+              type="text"
+              maxlength="14"
+              autocomplete="nickname"
+              placeholder="Ketik namamu (mis. Dipo)"
+            />
+          </div>
+
+          <!-- Pilihan Warna Skuter (6 Warna) -->
+          <div class="field-group">
+            <div class="row-head">
+              <span class="row-label">Warna Skuter</span>
+              <span id="selected-color-name" class="color-name-chip">Sunset Coral</span>
+            </div>
             <div id="color-swatches" class="swatches" role="radiogroup" aria-label="Pilih warna skuter"></div>
           </div>
 
@@ -72,13 +87,18 @@
             <button id="error-switch-touch" class="mini-cta" type="button">Main Pakai Sentuh</button>
           </div>
 
-          <!-- Tombol Aksi Utama -->
+          <!-- Tombol Aksi Solo -->
           <div class="menu-actions">
-            <button id="start-btn" class="btn-primary" type="button">Mulai Balapan</button>
+            <button id="start-btn" class="btn-primary" type="button">Mulai Solo</button>
             <button id="toggle-settings-btn" class="btn-icon-label" type="button" aria-expanded="false">
               Setelan
             </button>
           </div>
+
+          <!-- Tombol Multiplayer 4 Pemain -->
+          <button id="open-mp-btn" class="btn-mp" type="button">
+            Main Bareng (4 Pemain)
+          </button>
 
           <!-- Drawer Setelan Kontrol Kepala (Collapsible) -->
           <div id="settings-drawer" class="settings-drawer hidden">
@@ -104,6 +124,98 @@
         </div>
       </section>
 
+      <!-- LAYAR 1B: MASUK MULTIPLAYER (Buat / Gabung Room) -->
+      <section id="mp-join-screen" class="screen-overlay modal-overlay hidden">
+        <div class="modal-card glass-panel mp-entry-card">
+          <div class="mp-kicker">MULTIPLAYER P2P</div>
+          <h2>Main Bareng (Maks 4)</h2>
+          <p class="modal-sub">Buat room lalu kirim link atau kode 4 huruf ke temanmu.</p>
+
+          <div class="field-group align-left">
+            <label class="row-label" for="mp-name-input">Nama Kamu</label>
+            <input
+              id="mp-name-input"
+              class="text-input name-input"
+              type="text"
+              maxlength="14"
+              autocomplete="nickname"
+              placeholder="Ketik namamu"
+            />
+          </div>
+
+          <button id="create-room-btn" class="btn-primary full-w" type="button">Buat Room Baru</button>
+
+          <div class="divider-or"><span>atau gabung room</span></div>
+
+          <div class="join-row">
+            <input
+              id="room-code-input"
+              class="text-input code-input"
+              type="text"
+              maxlength="4"
+              autocapitalize="characters"
+              placeholder="KODE"
+              aria-label="Kode room 4 karakter"
+            />
+            <button id="join-room-btn" class="btn-mp" type="button">Gabung</button>
+          </div>
+
+          <p id="mp-status-text" class="mp-status hidden"></p>
+
+          <div id="mp-error-box" class="error-banner hidden" role="alert">
+            <p id="mp-error-text"></p>
+          </div>
+
+          <button id="mp-back-btn" class="btn-ghost" type="button">Kembali ke Menu</button>
+        </div>
+      </section>
+
+      <!-- LAYAR 1C: LOBBY MULTIPLAYER (Bottom-Sheet di atas grid 3D skuter teman) -->
+      <section id="lobby-screen" class="screen-overlay lobby-overlay hidden">
+        <header class="lobby-top">
+          <div class="room-code-pill">
+            <span>KODE ROOM</span>
+            <strong id="lobby-room-code">----</strong>
+          </div>
+          <div class="lobby-top-btns">
+            <button id="copy-invite-btn" class="hud-pill-btn secondary" type="button">Salin Link</button>
+            <button id="lobby-leave-btn" class="hud-pill-btn" type="button">Keluar</button>
+          </div>
+        </header>
+
+        <div class="lobby-sheet glass-panel">
+          <!-- 4 Slot Pemain -->
+          <div id="lobby-slots" class="lobby-slots" aria-label="Daftar pemain di room"></div>
+
+          <!-- Pilihan Warna Eksklusif -->
+          <div class="field-group">
+            <div class="row-head">
+              <span class="row-label">Warna Eksklusif</span>
+              <span class="row-hint">Tidak bisa kembar</span>
+            </div>
+            <div id="lobby-color-swatches" class="swatches" role="radiogroup" aria-label="Pilih warna eksklusif"></div>
+          </div>
+
+          <!-- Bar Kontrol Cepat di Lobby -->
+          <div class="lobby-controls-row">
+            <div class="mini-seg grow">
+              <button id="lobby-mode-cam-btn" class="mini-seg-btn active" type="button">Kamera</button>
+              <button id="lobby-mode-touch-btn" class="mini-seg-btn" type="button">Sentuh</button>
+            </div>
+            <button id="lobby-calib-btn" class="toggle-chip" type="button">Kalibrasi</button>
+            <div id="lobby-fill-ai-row" class="lobby-ai-toggle">
+              <button id="lobby-fill-ai-btn" class="toggle-chip active" type="button">Isi AI: ON</button>
+            </div>
+          </div>
+
+          <!-- Tombol Aksi Utama Lobby -->
+          <div class="lobby-actions">
+            <button id="lobby-primary-btn" class="btn-primary full-w" type="button">Mulai Balapan</button>
+            <p id="lobby-wait-note" class="lobby-wait-note hidden">Menunggu Host memulai balapan…</p>
+          </div>
+        </div>
+      </section>
+
       <!-- LAYAR 2: KALIBRASI KEPALA -->
       <section id="calibrate-screen" class="screen-overlay calibrate-overlay hidden">
         <div class="calib-card glass-panel">
@@ -111,7 +223,7 @@
             <span id="calib-badge" class="status-pill searching">Mencari wajah…</span>
             <h2 class="calib-title">Kalibrasi Posisi Nyaman</h2>
             <p class="calib-desc">
-              Tahan kepala lurus menghadap layar HP selama 2 detik. Kamu bisa miringkan kepala untuk mencoba indikator setir.
+              Tahan kepala lurus menghadap layar HP selama 2 detik. Miringkan kepala untuk mencoba indikator setir.
             </p>
           </div>
 
@@ -134,7 +246,7 @@
           </div>
 
           <div class="calib-actions">
-            <button id="calib-skip-btn" class="btn-primary" type="button">Gas Sekarang</button>
+            <button id="calib-skip-btn" class="btn-primary" type="button">Selesai</button>
             <button id="calib-touch-btn" class="btn-secondary" type="button">Pakai Sentuh</button>
           </div>
         </div>
@@ -145,7 +257,7 @@
         <header class="hud-top">
           <div class="hud-stat rank-box">
             <span class="stat-label">POSISI</span>
-            <span class="stat-val"><strong id="hud-rank">1</strong><small>/6</small></span>
+            <span class="stat-val"><strong id="hud-rank">1</strong><small id="hud-total-racers">/6</small></span>
           </div>
 
           <div class="hud-top-center">
@@ -251,7 +363,13 @@
         <div class="modal-card glass-panel finish-card">
           <div class="finish-kicker">GARIS FINIS!</div>
           <div id="finish-rank-display" class="finish-rank">JUARA 1</div>
-          <div class="stats-grid">
+
+          <!-- Leaderboard khusus Multiplayer -->
+          <div id="mp-leaderboard" class="mp-leaderboard hidden">
+            <div id="mp-leaderboard-rows" class="lb-rows"></div>
+          </div>
+
+          <div id="finish-stats-grid" class="stats-grid">
             <div class="stat-tile">
               <span>Waktu</span>
               <strong id="res-time">00:00.0</strong>
@@ -269,8 +387,12 @@
               <strong id="res-coins">0</strong>
             </div>
           </div>
+
+          <p id="finish-wait-note" class="lobby-wait-note hidden">Menunggu Host memulai ulang…</p>
+
           <div class="modal-actions">
             <button id="replay-btn" class="btn-primary" type="button">Balap Lagi</button>
+            <button id="finish-lobby-btn" class="btn-secondary hidden" type="button">Ke Lobby</button>
             <button id="finish-menu-btn" class="btn-secondary" type="button">Menu Utama</button>
           </div>
         </div>

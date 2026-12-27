@@ -5,8 +5,13 @@ export const SCOOTER_PALETTES = [
   { id: 'mint', name: 'Mint Vespa', body: '#2ec4b6', accent: '#f7fff7', helmet: '#ffbe0b' },
   { id: 'mustard', name: 'Mustard Gold', body: '#f4b942', accent: '#23201c', helmet: '#e04f26' },
   { id: 'cobalt', name: 'Cobalt Ocean', body: '#2b6cb0', accent: '#eef6ff', helmet: '#f6ad55' },
-  { id: 'cream', name: 'Pearl Cream', body: '#f4efe6', accent: '#d95d39', helmet: '#2a9d8f' }
+  { id: 'cream', name: 'Pearl Cream', body: '#f4efe6', accent: '#d95d39', helmet: '#2a9d8f' },
+  { id: 'berry', name: 'Crimson Berry', body: '#d6336c', accent: '#fff0f6', helmet: '#1e242b' }
 ];
+
+export function getPaletteById(id) {
+  return SCOOTER_PALETTES.find((p) => p.id === id) || SCOOTER_PALETTES[0];
+}
 
 let sharedBlobShadowTex = null;
 
@@ -335,6 +340,82 @@ export function createScooterRig(bodyHex = '#ff5a36', accentHex = '#fff2e6', hel
   visor.position.set(0, 0.01, 0.06);
   head.add(visor);
 
+  // Label nama mengambang di atas helm (untuk multiplayer & AI)
+  const labelMat = new THREE.SpriteMaterial({ transparent: true, depthTest: false });
+  const labelSprite = new THREE.Sprite(labelMat);
+  labelSprite.position.set(0, 2.42, -0.25);
+  labelSprite.scale.set(2.45, 0.62, 1);
+  labelSprite.renderOrder = 10;
+  labelSprite.visible = false;
+  group.add(labelSprite);
+
+  let labelTex = null;
+  let lastLabelKey = '';
+
+  function setLabel(name, accentColorHex = '#ff6b2b') {
+    const clean = String(name || '').trim().slice(0, 14);
+    if (!clean) {
+      labelSprite.visible = false;
+      lastLabelKey = '';
+      return;
+    }
+    const key = `${clean}|${accentColorHex}`;
+    if (key === lastLabelKey) {
+      labelSprite.visible = true;
+      return;
+    }
+    lastLabelKey = key;
+
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 256, 64);
+
+    ctx.font = '800 28px Outfit, system-ui, sans-serif';
+    const textW = Math.min(180, ctx.measureText(clean).width);
+    const pillW = Math.max(106, textW + 58);
+    const x = (256 - pillW) * 0.5;
+    const y = 10;
+    const h = 44;
+    const r = 22;
+
+    ctx.fillStyle = 'rgba(22, 16, 13, 0.78)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + pillW - r, y);
+    ctx.quadraticCurveTo(x + pillW, y, x + pillW, y + r);
+    ctx.lineTo(x + pillW, y + h - r);
+    ctx.quadraticCurveTo(x + pillW, y + h, x + pillW - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Titik warna skuter di kiri nama
+    ctx.fillStyle = accentColorHex;
+    ctx.beginPath();
+    ctx.arc(x + 22, y + h * 0.5, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fffaf4';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(clean, x + 39, y + h * 0.5 + 1, 178);
+
+    if (labelTex) labelTex.dispose();
+    labelTex = new THREE.CanvasTexture(c);
+    labelTex.colorSpace = THREE.SRGBColorSpace;
+    labelMat.map = labelTex;
+    labelMat.needsUpdate = true;
+    labelSprite.visible = true;
+  }
+
   let tuckCurrent = 0;
   let flamePhase = 0;
 
@@ -347,10 +428,18 @@ export function createScooterRig(bodyHex = '#ff5a36', accentHex = '#fff2e6', hel
     rearWheel,
     taillightMat,
     boostFlame,
+    setLabel,
     setColor(newBodyHex, newAccentHex, newHelmetHex) {
       bodyMat.color.set(newBodyHex);
       if (newAccentHex) accentMat.color.set(newAccentHex);
       if (newHelmetHex) helmetMat.color.set(newHelmetHex);
+    },
+    disposeLabel() {
+      if (labelTex) {
+        labelTex.dispose();
+        labelTex = null;
+      }
+      labelMat.dispose();
     },
     updateVisuals({ speed = 0, steer = 0, lean = 0, tuck = false, braking = false, nitroActive = false, dt = 0.016 }) {
       const wheelRot = (speed / 0.32) * dt;

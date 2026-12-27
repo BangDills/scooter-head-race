@@ -11,9 +11,9 @@ export class PhysicsController {
     this.reset();
   }
 
-  reset() {
-    this.z = 5.0;
-    this.laneX = 0.0;
+  reset(startLaneX = 0.0, startZ = 5.0) {
+    this.z = startZ;
+    this.laneX = startLaneX;
     this.speed = 0.0; // m/s
     this.nitro = 45.0; // Mulai dengan cukup nitro untuk langsung dicoba
     this.steerInput = 0;
@@ -28,7 +28,8 @@ export class PhysicsController {
     this.topSpeedKmh = 0;
     this.finished = false;
     this.finishTime = 0;
-    this.worldPos = { x: 0, y: 0, z: 5.0, yaw: 0, pitch: 0 };
+    this.worldPos = { x: 0, y: 0, z: startZ, yaw: 0, pitch: 0 };
+    this._syncWorldPos();
   }
 
   get speedKmh() {
@@ -154,9 +155,10 @@ export class PhysicsController {
       }
     }
 
-    // --- Deteksi Tabrakan & Near-Miss Traffic ---
-    for (let i = 0; i < racerAI.traffic.length; i++) {
-      const t = racerAI.traffic[i];
+    // --- Deteksi Tabrakan & Near-Miss Traffic (menggunakan activeTraffic sinkron) ---
+    const trafficList = racerAI.activeTraffic || racerAI.traffic;
+    for (let i = 0; i < trafficList.length; i++) {
+      const t = trafficList[i];
       if (!t.active) continue;
       const dz = t.z - this.z;
       const dx = Math.abs(t.laneX - this.laneX);
@@ -192,6 +194,7 @@ export class PhysicsController {
     // --- Senggolan lembut dengan pembalap AI ---
     for (let i = 0; i < racerAI.rivals.length; i++) {
       const r = racerAI.rivals[i];
+      if (r.active === false) continue;
       const dz = Math.abs(r.z - this.z);
       const dx = this.laneX - r.laneX;
       if (dz < 1.9 && Math.abs(dx) < 0.92) {
@@ -199,6 +202,18 @@ export class PhysicsController {
         this.laneX = Math.max(-MAX_LATERAL, Math.min(MAX_LATERAL, this.laneX + pushDir * 0.25));
         r.laneX = Math.max(-MAX_LATERAL, Math.min(MAX_LATERAL, r.laneX - pushDir * 0.15));
       }
+    }
+
+    // --- Senggolan lembut dengan pemain manusia (multiplayer) ---
+    if (racerAI.remotePlayers) {
+      racerAI.remotePlayers.forEach((rp) => {
+        const dz = Math.abs(rp.z - this.z);
+        const dx = this.laneX - rp.laneX;
+        if (dz < 1.9 && Math.abs(dx) < 0.92) {
+          const pushDir = dx >= 0 ? 1 : -1;
+          this.laneX = Math.max(-MAX_LATERAL, Math.min(MAX_LATERAL, this.laneX + pushDir * 0.22));
+        }
+      });
     }
 
     // Cek garis finis

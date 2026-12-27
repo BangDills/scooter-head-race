@@ -192,9 +192,9 @@ export class SceneManager {
     const radius = this.camera.aspect < 0.8 ? 7.6 : 6.4;
     const camX = focusPos.x + Math.sin(swing) * radius;
     const camZ = focusPos.z - Math.cos(swing) * radius;
-    // Geser target sedikit ke bawah agar skuter berada manis di paruh atas layar portrait
-    const yOffset = this.camera.aspect < 0.8 ? 2.15 : 2.25;
-    const lookYOffset = this.camera.aspect < 0.8 ? -0.25 : 0.75;
+    // Geser target sedikit ke bawah agar skuter berada manis di paruh atas layar portrait di atas kartu menu besar
+    const yOffset = this.camera.aspect < 0.8 ? 2.2 : 2.25;
+    const lookYOffset = this.camera.aspect < 0.8 ? -0.75 : 0.75;
 
     this._targetPos.set(camX, focusPos.y + yOffset, camZ);
     this._targetLook.set(focusPos.x, focusPos.y + lookYOffset, focusPos.z + 1.8);

@@ -1,7 +1,7 @@
 {
-  "name": "Skuter GP — Balap Skuter Kontrol Kepala",
-  "short_name": "Skuter GP",
-  "description": "Game balapan motor skuter 3D mobile-first dengan kontrol kepala menggunakan kamera depan HP.",
+  "name": "Skuter Dipo",
+  "short_name": "Skuter Dipo",
+  "description": "Skuter Dipo — Game balapan motor skuter 3D kontrol kepala & multiplayer 4 pemain khusus HP.",
   "start_url": "./",
   "display": "standalone",
   "orientation": "portrait",
